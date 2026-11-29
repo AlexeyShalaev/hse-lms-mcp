@@ -1,0 +1,13 @@
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+_commit: feeb50c
+_src_path: gh:bedrock-python/python-library-template
+author_email: ''
+author_name: Alexey Shalaev
+github_org: AlexeyShalaev
+initial_version: 0.0.0
+package_name: hse_lms
+project_description: 'Unofficial SDK, CLI and MCP server for HSE SmartLMS (edu.hse.ru):
+    courses, deadlines, grades, files, submissions'
+project_name: hse-lms-mcp
+project_slug: hse-lms-mcp
+python_min_version: '3.10'

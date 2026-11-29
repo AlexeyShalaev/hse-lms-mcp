@@ -1,0 +1,150 @@
+[project]
+name = "hse-lms-mcp"
+dynamic = ["version"]
+description = "Unofficial SDK, CLI and MCP server for HSE SmartLMS (edu.hse.ru): courses, deadlines, grades, files, submissions"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [{ name = "Alexey Shalaev" }]
+keywords = ["hse", "moodle", "lms", "mcp", "mcp-server", "edu-hse", "smartlms", "claude"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "Natural Language :: Russian",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Education",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
+dependencies = [
+    "httpx>=0.27",
+    "beautifulsoup4>=4.12",
+    "pydantic>=2.7",
+    "keyring>=25",
+    "mcp>=2.3",
+    "uvicorn>=0.31",
+]
+
+[project.scripts]
+hse-lms = "hse_lms.cli:main"
+hse-lms-mcp = "hse_lms.mcp_server:main"
+
+[project.urls]
+Repository = "https://github.com/AlexeyShalaev/hse-lms-mcp"
+Documentation = "https://AlexeyShalaev.github.io/hse-lms-mcp/"
+Changelog = "https://github.com/AlexeyShalaev/hse-lms-mcp/blob/master/CHANGELOG.md"
+"Bug Tracker" = "https://github.com/AlexeyShalaev/hse-lms-mcp/issues"
+
+[dependency-groups]
+test = [
+    "pytest>=9.0.2",
+    "pytest-asyncio>=1.3.0",
+    "pytest-cov>=7.0.0",
+    "freezegun>=1.5.5",
+]
+docs = [
+    "zensical>=0.0.37",
+    "mkdocstrings-python>=2.0.3",
+]
+# ruff and mypy decide whether `make check` is green, so they stay inside the
+# minor series this config was checked with: a ruff minor promotes rules into
+# the families `select` asks for. Moving to the next series is a change of its
+# own, with CI on it.
+dev = [
+    "ruff>=0.17.1,<0.18",
+    "mypy>=2.4.0,<2.5",
+    "pre-commit>=4.5.1",
+    { include-group = "test" },
+]
+
+[tool.uv]
+link-mode = "copy"
+
+[tool.hatch.version]
+path = "hse_lms/__version__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["hse_lms"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/hse_lms", "/README.md", "/LICENSE", "/CHANGELOG.md"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+
+[tool.mypy]
+python_version = "3.10"
+files = ["hse_lms"]
+mypy_path = ["."]
+check_untyped_defs = true
+disallow_untyped_defs = true
+implicit_reexport = false
+ignore_missing_imports = true
+show_error_codes = true
+warn_return_any = true
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unreachable = true
+
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+# The Markdown guides hold fragments -- a keyword argument on its own, a body
+# without its def -- that read as code to a formatter and come out as
+# something else. ruff 0.16 formats fenced Python in Markdown by default.
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+# Everything selected here runs. An entry below names one rule the house style
+# disagrees with -- never a whole family that `select` has just asked for, which
+# reads as a promise the linter does not keep.
+select = ["F", "E", "W", "I", "B", "N", "S", "C4", "DTZ", "SIM", "TRY", "PERF", "RUF", "UP", "ANN", "T20", "PTH", "PLC", "PLE", "PLW"]
+ignore = ["TRY003", "ANN401", "RUF012", "S104", "ANN204", "N802", "PERF401", "SIM105", "S607"]
+
+# Tests are held to a different standard from the library they exercise:
+# `assert` is what a test is made of, and a credential in a fixture is a literal
+# rather than a leak. Annotations are not on this list -- mypy reads
+# hse_lms/ and never tests/, so ruff is the only thing holding that line here.
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "S105", "S106", "S107"]
+# The command line talks to a person: printing is its job.
+"hse_lms/cli.py" = ["T201"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = [
+    "-v",
+    "--strict-markers",
+    "--tb=short",
+]
+markers = [
+    "unit: mark a test as a unit test.",
+    "integration: mark a test as an integration test.",
+]
+
+[tool.coverage.run]
+source = ["hse_lms"]
+omit = [
+    "tests/*",
+    "*/test_*.py",
+]

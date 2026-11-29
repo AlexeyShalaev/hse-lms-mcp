@@ -1,0 +1,25 @@
+# Security Policy
+
+## Supported versions
+
+| Version | Supported |
+|---------|-----------|
+| the latest release | ✅ fixes ship as the next patch or minor |
+| older | ❌ upgrade to the latest release first |
+
+## Reporting a vulnerability
+
+**Please do not report security vulnerabilities via public GitHub Issues.**
+
+Report it privately through GitHub, by
+[opening a draft security advisory](https://github.com/AlexeyShalaev/hse-lms-mcp/security/advisories/new). Include:
+
+- Description of the vulnerability
+- Steps to reproduce
+- Potential impact and affected versions
+
+We aim to acknowledge reports within **48 hours** and provide a fix within **7 days**
+for critical issues.
+
+Once the fix is released, we will credit you in the release notes unless you prefer
+to remain anonymous.

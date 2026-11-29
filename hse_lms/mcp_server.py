@@ -1,0 +1,254 @@
+"""MCP server over the client: one HSE account per server process.
+
+Local (stdio):   ``hse-lms-mcp``
+Remote (HTTP):   ``HSE_LMS_MCP_TOKEN=... hse-lms-mcp --transport http --host 0.0.0.0 --port 8000``
+
+Configuration comes from the environment: ``HSE_LMS_COOKIE``, ``HSE_LMS_USERNAME``, ``HSE_LMS_PASSWORD``
+(or ``HSE_LMS_PASSWORD_FILE``), ``HSE_LMS_HOME``, ``HSE_LMS_DOWNLOAD_DIR``, ``HSE_LMS_ALLOW_SUBMIT=1``,
+``HSE_LMS_MCP_TOKEN``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import binascii
+import functools
+import hmac
+import os
+import sys
+import threading
+from collections.abc import Awaitable, Callable, MutableMapping, Sequence
+from pathlib import Path
+from typing import Annotated, Any, ParamSpec, TypeVar
+
+import uvicorn
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from pydantic import BaseModel, Field
+
+from .__version__ import __version__
+from .client import FileInput, Lms
+from .errors import LmsError
+from .models import Course, CourseContents, Deadline, Discussion, GradeItem, ModuleDetail, SessionInfo, SubmitResult
+
+INSTRUCTIONS = """\
+Tools for the user's own account in HSE SmartLMS (edu.hse.ru, Moodle).
+Typical flow: list_courses, then get_course(course_id), then get_module(cmid, type) for one activity.
+get_deadlines covers all courses at once; dates are in Europe/Moscow unless configured otherwise.
+cmid (course module id) comes from get_course or get_deadlines; it is the id= in /mod/<type>/view.php?id=.
+submit_assignment exists only when the server owner enabled writes; confirm with the user before calling it.
+"""
+
+READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
+SAVE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
+SUBMIT = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True)
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+Scope = MutableMapping[str, Any]
+Message = MutableMapping[str, Any]
+Receive = Callable[[], Awaitable[Message]]
+Send = Callable[[Message], Awaitable[None]]
+ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
+
+
+class DownloadResult(BaseModel):
+    path: str
+    name: str
+    size: int
+
+
+class InlineFile(BaseModel):
+    name: str = Field(description="File name with extension, e.g. report.pdf")
+    content_base64: str
+
+
+def _explain(fn: Callable[_P, _R]) -> Callable[_P, _R]:
+    """Let the model see why a call failed (our errors carry no secrets); other crashes stay generic."""
+
+    @functools.wraps(fn)
+    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        try:
+            return fn(*args, **kwargs)
+        except (LmsError, ValueError, FileNotFoundError) as e:
+            raise ToolError(f"{type(e).__name__}: {e}") from e
+
+    return wrapper
+
+
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def build_server(
+    *, allow_submit: bool | None = None, download_dir: Path | None = None, lms: Lms | None = None
+) -> MCPServer:
+    """Build the MCP server. The client is created lazily on the first tool call.
+
+    Args:
+        allow_submit: expose ``submit_assignment``; ``None`` reads ``HSE_LMS_ALLOW_SUBMIT``.
+        download_dir: where ``download_file`` saves; ``None`` reads ``HSE_LMS_DOWNLOAD_DIR``.
+        lms: a ready client (tests, embedding); by default one is built from the environment.
+    """
+    submit = _env_flag("HSE_LMS_ALLOW_SUBMIT") if allow_submit is None else allow_submit
+    downloads = download_dir or Path(os.environ.get("HSE_LMS_DOWNLOAD_DIR", "~/Downloads/hse-lms")).expanduser()
+    state: dict[str, Lms] = {}
+    guard = threading.Lock()
+
+    def client() -> Lms:
+        with guard:
+            if "lms" not in state:
+                state["lms"] = lms or Lms(cookie=os.environ.get("HSE_LMS_COOKIE"), allow_write=submit)
+            return state["lms"]
+
+    server = MCPServer(
+        "hse-lms",
+        instructions=INSTRUCTIONS,
+        version=__version__,
+        website_url="https://github.com/AlexeyShalaev/hse-lms-mcp",
+    )
+
+    @server.tool(annotations=READ)
+    @_explain
+    def whoami() -> SessionInfo:
+        """Check the LMS session (logging in again if needed) and return the user id."""
+        return client().whoami()
+
+    @server.tool(annotations=READ)
+    @_explain
+    def list_courses(
+        classification: Annotated[
+            str, Field(description="inprogress | all | future | past | favourites | hidden")
+        ] = "inprogress",
+    ) -> list[Course]:
+        """Courses the user is enrolled in."""
+        return client().courses(classification)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def get_course(
+        course_id: int,
+        include_text: Annotated[
+            bool, Field(description="Also read label texts and section summaries (one extra page load)")
+        ] = False,
+    ) -> CourseContents:
+        """Sections of a course with their visible modules (cmid, type, name, url)."""
+        return client().course(course_id, include_text)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def get_deadlines(days_back: int = 0, days_ahead: int = 60) -> list[Deadline]:
+        """Due dates and closing times across all courses from the LMS calendar."""
+        return client().deadlines(days_back, days_ahead)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def get_module(
+        cmid: int,
+        type: Annotated[str | None, Field(description="assign | quiz | page | url | folder | resource | forum")] = None,
+    ) -> ModuleDetail:
+        """Details of one activity: description, dates, attached files; for assignments the submission status
+        and feedback, for pages the text, for url modules the target. type may be omitted after get_course."""
+        return client().module(cmid, type)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def get_grades(course_id: int) -> list[GradeItem]:
+        """The user's grade report for a course."""
+        return client().grades(course_id)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def get_forum(cmid: int, limit: int = 5) -> list[Discussion]:
+        """Latest discussions of a forum module (e.g. announcements) with posts."""
+        return client().forum(cmid, limit=limit)
+
+    @server.tool(annotations=SAVE)
+    @_explain
+    def download_file(
+        target: Annotated[str, Field(description="pluginfile.php URL from another tool, or a resource cmid")],
+    ) -> DownloadResult:
+        """Download a course file into the server's download directory and return its path."""
+        p = client().download(target, downloads)
+        return DownloadResult(path=str(p), name=p.name, size=p.stat().st_size)
+
+    if submit:
+
+        @server.tool(annotations=SUBMIT)
+        @_explain
+        def submit_assignment(
+            cmid: int, file_paths: list[str] | None = None, files: list[InlineFile] | None = None
+        ) -> SubmitResult:
+            """Upload files as the user's submission to an assignment and save it, then verify the upload.
+            Only call after the user explicitly confirmed which files go to which assignment.
+            file_paths are paths on the server's machine; use files (base64) when the server is remote.
+            Refuses if the submission already has files."""
+            items: list[FileInput] = [Path(p) for p in file_paths or []]
+            try:
+                items += [(f.name, base64.b64decode(f.content_base64, validate=True)) for f in files or []]
+            except binascii.Error as e:
+                raise ValueError(f"content_base64 is not valid base64: {e}") from e
+            return client().submit_assignment(cmid, items)
+
+    return server
+
+
+class BearerAuth:
+    """Pure ASGI middleware: every HTTP request must carry ``Authorization: Bearer <token>``."""
+
+    def __init__(self, app: ASGIApp, token: str) -> None:
+        self.app, self.token = app, token.encode()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            got = dict(scope.get("headers") or []).get(b"authorization", b"")
+            if not (got.startswith(b"Bearer ") and hmac.compare_digest(got[7:].strip(), self.token)):
+                headers = [(b"content-type", b"text/plain"), (b"www-authenticate", b"Bearer")]
+                await send({"type": "http.response.start", "status": 401, "headers": headers})
+                await send({"type": "http.response.body", "body": b"unauthorized"})
+                return
+        await self.app(scope, receive, send)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="hse-lms-mcp", description="MCP server for HSE SmartLMS (edu.hse.ru)")
+    ap.add_argument("--transport", choices=["stdio", "http"], default=os.environ.get("HSE_LMS_MCP_TRANSPORT", "stdio"))
+    ap.add_argument("--host", default=os.environ.get("HSE_LMS_MCP_HOST", "127.0.0.1"))
+    ap.add_argument("--port", type=int, default=int(os.environ.get("HSE_LMS_MCP_PORT", "8000")))
+    ap.add_argument(
+        "--allow-submit", action="store_true", default=None, help="expose submit_assignment (or HSE_LMS_ALLOW_SUBMIT=1)"
+    )
+    ap.add_argument("--download-dir", type=Path, default=None)
+    ap.add_argument(
+        "--no-auth", action="store_true", help="serve HTTP without a bearer token (only behind your own auth proxy)"
+    )
+    return ap
+
+
+def http_app(server: MCPServer, host: str, token: str, *, no_auth: bool = False) -> ASGIApp:
+    """The streamable HTTP app, behind a bearer token. Refuses a non-local address without one."""
+    if not token and host not in ("127.0.0.1", "localhost", "::1") and not no_auth:
+        raise SystemExit("refusing to serve HTTP on a non-local address without HSE_LMS_MCP_TOKEN (or pass --no-auth)")
+    app: ASGIApp = server.streamable_http_app(host=host)
+    return BearerAuth(app, token) if token else app
+
+
+def run(argv: Sequence[str] | None = None) -> None:
+    a = build_parser().parse_args(argv)
+    server = build_server(allow_submit=a.allow_submit, download_dir=a.download_dir)
+    if a.transport == "stdio":
+        server.run("stdio")
+        return
+    app = http_app(server, a.host, os.environ.get("HSE_LMS_MCP_TOKEN", ""), no_auth=a.no_auth)
+    uvicorn.run(app, host=a.host, port=a.port, log_level="info")
+
+
+def main() -> None:
+    run(sys.argv[1:])
+
+
+if __name__ == "__main__":
+    main()

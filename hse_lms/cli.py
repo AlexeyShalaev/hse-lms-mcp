@@ -1,0 +1,198 @@
+"""``hse-lms`` command line. Prints no secrets."""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import os
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel
+
+from .client import Lms
+from .config import keyring_set, private_write
+from .errors import LmsError
+from .models import Deadline
+
+_HOW = {
+    "session": "session is alive",
+    "sso": "new session via SSO, no password",
+    "password": "logged in with the password",
+}
+
+
+def _dump(obj: Any) -> str:
+    if isinstance(obj, BaseModel):
+        return obj.model_dump_json(indent=1)
+    if isinstance(obj, list):
+        items = [o.model_dump(mode="json") if isinstance(o, BaseModel) else o for o in obj]
+        return json.dumps(items, ensure_ascii=False, indent=1)
+    return json.dumps(obj, ensure_ascii=False, indent=1, default=str)
+
+
+def _setup(lms: Lms) -> None:
+    current = lms.creds.username()
+    user = input(f"HSE login (e-mail){f' [{current}]' if current else ''}: ").strip() or current
+    if not user:
+        sys.exit("empty login")
+    pw = getpass.getpass(f"Password for {user} (not echoed): ")
+    if not pw:
+        sys.exit("empty password")
+    lms.creds.remember_username(user)
+    if keyring_set(user, pw):
+        print("password saved to the system keyring (service hse-lms)")
+    else:
+        private_write(lms.creds.credentials_file, json.dumps({"username": user, "password": pw}))
+        print(f"no keyring backend; password saved to {lms.creds.credentials_file} (mode 600)")
+
+
+def _deadlines_table(items: list[Deadline]) -> str:
+    return "\n".join(
+        f"{d.due:%a %d.%m.%Y %H:%M} | {d.course[:50]} | {d.name}{' [can submit]' if d.actionable else ''}"
+        for d in items
+    )
+
+
+def _cmd_login(lms: Lms, a: argparse.Namespace) -> str:
+    if a.setup:
+        _setup(lms)
+    prompt: Callable[[str], str | None] | None = None
+    if sys.stdin.isatty() and not a.no_password:
+
+        def prompt(user: str) -> str | None:
+            return getpass.getpass(f"Password for {user}: ")
+
+    info = lms.login(password_prompt=prompt)
+    return _dump(info) if a.json else f"OK: {_HOW[info.login_path]}; userid {info.userid}"
+
+
+def _cmd_courses(lms: Lms, a: argparse.Namespace) -> str:
+    res = lms.courses(a.classification)
+    return _dump(res) if a.json else "\n".join(f"{c.id:>8}  {c.fullname}" for c in res)
+
+
+def _cmd_course(lms: Lms, a: argparse.Namespace) -> str:
+    res = lms.course(a.course_id, a.text)
+    if a.json:
+        return _dump(res)
+    lines = []
+    for s in res.sections:
+        lines.append(f"== [{s.number}] {s.title}")
+        for m in s.modules:
+            lines.append(f"   {m.cmid:>9} {m.type:<9} {m.name}")
+            if m.text:
+                lines.append(f"             {m.text[:200]}")
+    return "\n".join(lines)
+
+
+def _cmd_deadlines(lms: Lms, a: argparse.Namespace) -> str:
+    res = lms.deadlines(a.back, a.ahead)
+    return _dump(res) if a.json else _deadlines_table(res)
+
+
+def _cmd_module(lms: Lms, a: argparse.Namespace) -> str:
+    return _dump(lms.module(a.cmid, a.type))
+
+
+def _cmd_grades(lms: Lms, a: argparse.Namespace) -> str:
+    res = lms.grades(a.course_id)
+    return _dump(res) if a.json else "\n".join(f"{g.grade or '-':>8} / {g.range or '':<8} {g.name}" for g in res)
+
+
+def _cmd_forum(lms: Lms, a: argparse.Namespace) -> str:
+    return _dump(lms.forum(a.cmid, limit=a.limit))
+
+
+def _cmd_download(lms: Lms, a: argparse.Namespace) -> str:
+    return str(lms.download(a.target, a.out))
+
+
+def _cmd_submit(lms: Lms, a: argparse.Namespace) -> str:
+    if not a.yes:
+        detail = lms.assignment(a.cmid)
+        print(f"Assignment: {detail.title}\nFiles: {', '.join(f.name for f in a.files)}")
+        if input("Submit? [y/N] ").strip().lower() not in ("y", "yes"):
+            sys.exit("cancelled")
+    res = lms.submit_assignment(a.cmid, a.files)
+    return _dump(res) if a.json else f"submitted and verified: {', '.join(res.verified)}"
+
+
+_COMMANDS: dict[str, Callable[[Lms, argparse.Namespace], str]] = {
+    "login": _cmd_login,
+    "courses": _cmd_courses,
+    "course": _cmd_course,
+    "deadlines": _cmd_deadlines,
+    "module": _cmd_module,
+    "grades": _cmd_grades,
+    "forum": _cmd_forum,
+    "download": _cmd_download,
+    "submit": _cmd_submit,
+}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="hse-lms", description="HSE SmartLMS (edu.hse.ru) from the terminal")
+    ap.add_argument(
+        "--cookie", default=os.environ.get("HSE_LMS_COOKIE"), help="MoodleSession cookie (or HSE_LMS_COOKIE)"
+    )
+    ap.add_argument("--no-session-file", action="store_true", help="do not read or write the saved session")
+    ap.add_argument("--json", action="store_true", help="machine-readable output")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("login", help="check the session and log in again if needed")
+    p.add_argument("--setup", action="store_true", help="save login and password (keyring or credentials.json)")
+    p.add_argument("--no-password", action="store_true", help="only a live session or SSO, never the password")
+    p = sub.add_parser("courses", help="your courses")
+    p.add_argument("--classification", default="inprogress", help="inprogress|all|future|past|favourites|hidden")
+    p = sub.add_parser("course", help="sections and modules of a course")
+    p.add_argument("course_id", type=int)
+    p.add_argument("--text", action="store_true", help="include label texts and section summaries")
+    p = sub.add_parser("deadlines", help="due dates across all courses")
+    p.add_argument("--back", type=int, default=0, help="days back")
+    p.add_argument("--ahead", type=int, default=60, help="days ahead")
+    p = sub.add_parser("module", help="one activity: description, dates, files, submission status")
+    p.add_argument("cmid", type=int)
+    p.add_argument("--type", help="assign|quiz|page|url|folder|resource|forum")
+    p = sub.add_parser("grades", help="your grade report for a course")
+    p.add_argument("course_id", type=int)
+    p = sub.add_parser("forum", help="latest discussions of a forum")
+    p.add_argument("cmid", type=int)
+    p.add_argument("--limit", type=int, default=5)
+    p = sub.add_parser("download", help="save a course file")
+    p.add_argument("target", help="pluginfile.php URL or resource cmid")
+    p.add_argument("-o", "--out", type=Path, default=Path.cwd())
+    p = sub.add_parser("submit", help="upload files as your submission (asks for confirmation)")
+    p.add_argument("cmid", type=int)
+    p.add_argument("files", nargs="+", type=Path)
+    p.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    sub.add_parser("mcp", help="run the MCP server (same as hse-lms-mcp)", add_help=False)
+    return ap
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] == ["mcp"]:
+        from .mcp_server import run  # noqa: PLC0415 - keep the CLI start fast
+
+        run(args[1:])
+        return
+    a = build_parser().parse_args(args)
+    lms = Lms(
+        cookie=a.cookie,
+        session_file=None if a.no_session_file else True,
+        allow_password=not getattr(a, "no_password", False),
+        allow_write=a.cmd == "submit",
+    )
+    try:
+        print(_COMMANDS[a.cmd](lms, a))
+    except (LmsError, ValueError) as e:
+        sys.exit(f"{type(e).__name__}: {e}")
+    finally:
+        lms.close()
+
+
+if __name__ == "__main__":
+    main()

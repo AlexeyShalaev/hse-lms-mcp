@@ -1,0 +1,117 @@
+# hse-lms-mcp
+
+Неофициальный SDK, CLI и MCP-сервер для SmartLMS ВШЭ (edu.hse.ru). Курсы, дедлайны, оценки, задания, форумы и файлы
+из LMS в коде, в терминале или у ИИ-агента: Claude, Cursor и любой MCP-клиент.
+
+[![PyPI](https://img.shields.io/pypi/v/hse-lms-mcp?color=blue)](https://pypi.org/project/hse-lms-mcp/)
+[![Python](https://img.shields.io/pypi/pyversions/hse-lms-mcp)](https://pypi.org/project/hse-lms-mcp/)
+[![License](https://img.shields.io/github/license/AlexeyShalaev/hse-lms-mcp)](LICENSE)
+[![CI](https://github.com/AlexeyShalaev/hse-lms-mcp/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/AlexeyShalaev/hse-lms-mcp/actions/workflows/ci.yml)
+[![Image](https://img.shields.io/badge/ghcr.io-hse--lms--mcp-blue?logo=docker)](https://github.com/AlexeyShalaev/hse-lms-mcp/pkgs/container/hse-lms-mcp)
+[![Docs](https://img.shields.io/badge/docs-online-blue)](https://alexeyshalaev.github.io/hse-lms-mcp/)
+
+> **Полная документация → [alexeyshalaev.github.io/hse-lms-mcp](https://alexeyshalaev.github.io/hse-lms-mcp/)**
+
+> [!TIP]
+> **Пишете интеграцию с ИИ-ассистентом?** Дайте ему
+> **[одну страницу](https://alexeyshalaev.github.io/hse-lms-mcp/agents/)** вместо всего сайта: весь API, правила,
+> без которых код ломается (пароль пробуется один раз, тип модуля нужен для `module()`, запись только по явному
+> разрешению), и ошибки, которые модели делают с этим API.
+
+Проект не связан с НИУ ВШЭ. Работает только с вашим собственным аккаунтом и ходит в LMS как браузер:
+не чаще запроса в 0,7 с и только по https на edu.hse.ru и saml.hse.ru.
+
+---
+
+## Quick start
+
+```bash
+uv tool install hse-lms-mcp
+hse-lms login --setup        # почта и пароль ВШЭ, пароль уйдёт в системную связку ключей
+hse-lms deadlines --ahead 14
+```
+
+Подключить к Claude Code:
+
+```bash
+claude mcp add hse-lms -- uvx hse-lms-mcp
+```
+
+И спросить агента: «какие у меня дедлайны на этой неделе и что уже сдано?»
+
+> До первого релиза на PyPI ставьте из GitHub: `uv tool install git+https://github.com/AlexeyShalaev/hse-lms-mcp`
+> и `uvx --from git+https://github.com/AlexeyShalaev/hse-lms-mcp hse-lms-mcp`.
+
+---
+
+## Возможности
+
+| | SDK (`hse_lms.Lms`) | CLI (`hse-lms`) | MCP-инструмент |
+|---|---|---|---|
+| Проверить сессию, войти заново | `login()`, `whoami()` | `login` | `whoami` |
+| Мои курсы | `courses()` | `courses` | `list_courses` |
+| Разделы и элементы курса | `course(id)` | `course <id>` | `get_course` |
+| Дедлайны по всем курсам | `deadlines()` | `deadlines` | `get_deadlines` |
+| Задание: описание, сроки, статус сдачи, отзыв | `module(cmid, "assign")` | `module <cmid> --type assign` | `get_module` |
+| Страница, ссылка, тест, папка, файл | `module(cmid, type)` | `module` | `get_module` |
+| Оценки по курсу | `grades(id)` | `grades <id>` | `get_grades` |
+| Форум (объявления) | `forum(cmid)` | `forum <cmid>` | `get_forum` |
+| Скачать файл | `download(url_or_cmid)` | `download` | `download_file` |
+| Сдать задание (выключено по умолчанию) | `submit_assignment(cmid, files)` | `submit` | `submit_assignment` |
+
+**Вход** двумя способами, их можно сочетать:
+
+- логин и пароль ВШЭ: из переменных окружения, Docker-секрета, системной связки ключей или `credentials.json`.
+  Пока жива SSO-сессия Keycloak, сессия LMS продлевается без пароля, а пароль пробуется максимум один раз;
+- кука `MoodleSession` из браузера (`HSE_LMS_COOKIE`).
+
+**Где запускать:** локально через stdio, на своём сервере по HTTP с bearer-токеном
+(`ghcr.io/alexeyshalaev/hse-lms-mcp`) или просто как библиотеку в своём коде.
+
+## SDK
+
+```python
+from hse_lms import Lms
+
+with Lms() as lms:  # или Lms(cookie="..."), Lms(username="...", password="...")
+    for d in lms.deadlines(days_ahead=14):
+        print(d.due, d.course, d.name)
+
+    detail = lms.module(67890, "assign")
+    if detail.submission and not detail.submission.submitted:
+        print("ещё не сдано:", detail.title)
+```
+
+## Безопасность
+
+- Пароль, куки и `sesskey` не попадают в вывод, логи и тексты ошибок; сессия хранится с правами 600.
+- Пароль пробуется один раз за процесс: Keycloak блокирует аккаунт за перебор.
+- Редирект на другой хост, на http или на другой порт считается ошибкой. `logout.php` не вызывается.
+- Запись в LMS включается только явно; перед сдачей проверяются настройки задания, после сдачи файлы сверяются
+  по SHA-256.
+
+Один экземпляр обслуживает один аккаунт. Не разворачивайте общий сервер, куда другие люди вводят пароли ВШЭ.
+
+## Документация
+
+- [Для ИИ-агентов](https://alexeyshalaev.github.io/hse-lms-mcp/agents/): вся библиотека на одной странице
+- [Быстрый старт](https://alexeyshalaev.github.io/hse-lms-mcp/guide/quickstart/)
+- [Настройка](https://alexeyshalaev.github.io/hse-lms-mcp/guide/configuration/): учётные данные, переменные, файлы
+- [Свой сервер и сдача заданий](https://alexeyshalaev.github.io/hse-lms-mcp/guide/advanced/)
+- [API](https://alexeyshalaev.github.io/hse-lms-mcp/reference/)
+
+## Разработка
+
+```bash
+make install   # uv sync --group dev
+make check     # ruff + mypy
+make test      # тесты с покрытием
+make docs-serve
+```
+
+Тесты не ходят в настоящую LMS: сеть подменяется `httpx.MockTransport`, HTML в тестах обезличен.
+Подробнее в [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Лицензия
+
+[Apache 2.0](LICENSE)

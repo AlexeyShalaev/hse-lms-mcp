@@ -1,0 +1,63 @@
+# Свой сервер и сдача заданий
+
+## MCP-сервер по HTTP
+
+Один сервер обслуживает один аккаунт. На нелокальном адресе сервер не запустится без `HSE_LMS_MCP_TOKEN`
+(или явного `--no-auth`, если перед ним стоит ваша собственная авторизация).
+
+```bash
+docker run -d --name hse-lms -p 8000:8000 \
+  -e HSE_LMS_MCP_TOKEN="$(openssl rand -hex 32)" \
+  -e HSE_LMS_USERNAME=you@edu.hse.ru \
+  -e HSE_LMS_PASSWORD_FILE=/run/secrets/hse_password \
+  -v hse-lms-data:/data \
+  -v ./hse_password:/run/secrets/hse_password:ro \
+  ghcr.io/alexeyshalaev/hse-lms-mcp:latest
+```
+
+Клиент подключается к `https://<ваш-хост>/mcp` с заголовком `Authorization: Bearer <токен>`. Ставьте сервер за HTTPS:
+Caddy, nginx или ingress. В образе сессия лежит в томе `/data`, скачанные файлы в `/data/downloads`.
+
+Без Docker:
+
+```bash
+HSE_LMS_MCP_TOKEN=... hse-lms-mcp --transport http --host 0.0.0.0 --port 8000
+```
+
+## Сдача заданий
+
+Запись в LMS включается явно:
+
+- SDK: `Lms(allow_write=True).submit_assignment(cmid, ["report.pdf"])`;
+- CLI: `hse-lms submit <cmid> report.pdf` покажет задание и спросит подтверждение (`--yes` пропускает вопрос);
+- MCP: `HSE_LMS_ALLOW_SUBMIT=1` или `--allow-submit` добавляет инструмент `submit_assignment`. Для удалённого
+  сервера файлы передаются в base64 (`files: [{name, content_base64}]`).
+
+Что происходит:
+
+1. Если в ответе уже есть файлы, сдача отклоняется: замена пока не поддерживается.
+2. Число файлов, размер и расширения проверяются по настройкам задания до загрузки.
+3. Файлы загружаются в черновую область, форма сохраняется.
+4. Каждый файл скачивается обратно и сверяется по SHA-256. Если что-то не совпало, будет `SubmissionError`.
+
+Если задание требует отдельной кнопки «Отправить на проверку», в статусе будет `needs_final_submit: true`.
+Нажмите её в браузере.
+
+## Как устроен вход
+
+```text
+edu.hse.ru/auth/oidckc/
+  -> saml.hse.ru/realms/hse (Keycloak, client smart-lms-edu, response_mode=form_post)
+     -> форма входа, если SSO-сессии нет
+  -> POST обратно на edu.hse.ru/auth/oidckc/
+  -> новая MoodleSession
+```
+
+- Сессия Moodle умирает примерно через 8 часов простоя, SSO-сессия Keycloak живёт дольше. Пока она жива, новая
+  `MoodleSession` выдаётся без пароля.
+- Клиент идёт только по https на edu.hse.ru и saml.hse.ru. Любой другой редирект даёт `UnsafeRedirectError`.
+- Если Keycloak покажет второй фактор, капчу или незнакомую страницу, будет `LoginError` с названием страницы.
+
+## Тесты своего кода
+
+`Lms(transport=httpx.MockTransport(handler))` подменяет сеть целиком: так устроены тесты самой библиотеки.
