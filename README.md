@@ -39,8 +39,8 @@ claude mcp add hse-lms -- uvx hse-lms-mcp
 
 И спросить агента: «какие у меня дедлайны на этой неделе и что уже сдано?»
 
-> До первого релиза на PyPI ставьте из GitHub: `uv tool install git+https://github.com/AlexeyShalaev/hse-lms-mcp`
-> и `uvx --from git+https://github.com/AlexeyShalaev/hse-lms-mcp hse-lms-mcp`.
+Свой сервер одной командой: `docker run ghcr.io/alexeyshalaev/hse-lms-mcp`, подробности в
+[документации](https://alexeyshalaev.github.io/hse-lms-mcp/guide/advanced/).
 
 ---
 
