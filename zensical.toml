@@ -17,6 +17,7 @@ nav = [
     { "Для ИИ-агентов" = "agents.md" },
     { "Руководство" = [
         { "Быстрый старт" = "guide/quickstart.md" },
+        { "Подключение к ИИ-клиентам" = "guide/clients.md" },
         { "Настройка" = "guide/configuration.md" },
         { "Свой сервер и сдача заданий" = "guide/advanced.md" },
     ] },

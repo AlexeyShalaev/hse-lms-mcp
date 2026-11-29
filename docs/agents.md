@@ -186,6 +186,7 @@ files, no files to submit.
 | Page | Read it when |
 |---|---|
 | [Quick start](guide/quickstart.md) | first install, login, CLI and MCP connection |
+| [Client setup](guide/clients.md) | MCP config for Claude Code, Claude Desktop, Codex, OpenCode, oh-my-pi, Cursor, VS Code, Zed, Gemini CLI |
 | [Configuration](guide/configuration.md) | credentials order, environment variables, files on disk |
 | [Advanced](guide/advanced.md) | running the MCP server on your own host, submissions, the login chain |
 | [API reference](reference/index.md) | an exact signature or docstring — HTML only |
