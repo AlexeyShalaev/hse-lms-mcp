@@ -39,6 +39,17 @@ claude mcp add hse-lms -- uvx hse-lms-mcp
 
 И спросить агента: «какие у меня дедлайны на этой неделе и что уже сдано?»
 
+| Клиент | Как подключить |
+|---|---|
+| Claude Code | `claude mcp add --scope user --transport stdio hse-lms -- uvx hse-lms-mcp` |
+| Codex | `codex mcp add hse-lms -- uvx hse-lms-mcp` |
+| OpenCode | `opencode mcp add hse-lms --global -- uvx hse-lms-mcp` |
+| oh-my-pi (omp) | `~/.omp/agent/mcp.json`: `"hse-lms": {"type": "stdio", "command": "uvx", "args": ["hse-lms-mcp"]}` |
+| Claude Desktop, Cursor, VS Code, Zed, Gemini CLI | [готовые конфиги](https://alexeyshalaev.github.io/hse-lms-mcp/guide/clients/) |
+
+Подробно, с переменными окружения и подключением к своему серверу по HTTP:
+[Подключение к ИИ-клиентам](https://alexeyshalaev.github.io/hse-lms-mcp/guide/clients/).
+
 Свой сервер одной командой: `docker run ghcr.io/alexeyshalaev/hse-lms-mcp`, подробности в
 [документации](https://alexeyshalaev.github.io/hse-lms-mcp/guide/advanced/).
 
@@ -96,6 +107,7 @@ with Lms() as lms:  # или Lms(cookie="..."), Lms(username="...", password="..
 
 - [Для ИИ-агентов](https://alexeyshalaev.github.io/hse-lms-mcp/agents/): вся библиотека на одной странице
 - [Быстрый старт](https://alexeyshalaev.github.io/hse-lms-mcp/guide/quickstart/)
+- [Подключение к ИИ-клиентам](https://alexeyshalaev.github.io/hse-lms-mcp/guide/clients/): Claude Code, Codex, OpenCode, oh-my-pi, Cursor, VS Code, Zed, Gemini CLI
 - [Настройка](https://alexeyshalaev.github.io/hse-lms-mcp/guide/configuration/): учётные данные, переменные, файлы
 - [Свой сервер и сдача заданий](https://alexeyshalaev.github.io/hse-lms-mcp/guide/advanced/)
 - [API](https://alexeyshalaev.github.io/hse-lms-mcp/reference/)
