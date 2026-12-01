@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.1.0...hse-lms-mcp-v0.2.0) (2026-12-01)
+
+
+### Features
+
+* replace an existing submission with replace=True ([#5](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/5)) ([f14907b](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/f14907ba1bf0e5c15da4abbb916a9087ef393b29))
+
 ## 0.1.0 (2026-11-29)
 
 
