@@ -115,9 +115,13 @@ def _cmd_submit(lms: Lms, a: argparse.Namespace) -> str:
     if not a.yes:
         detail = lms.assignment(a.cmid)
         print(f"Assignment: {detail.title}\nFiles: {', '.join(f.name for f in a.files)}")
+        old = detail.submission.files if detail.submission else []
+        if old:
+            action = "Replaces" if a.replace else "Already submitted (pass --replace to replace)"
+            print(f"{action}: {', '.join(f.name for f in old)}")
         if input("Submit? [y/N] ").strip().lower() not in ("y", "yes"):
             sys.exit("cancelled")
-    res = lms.submit_assignment(a.cmid, a.files)
+    res = lms.submit_assignment(a.cmid, a.files, replace=a.replace)
     return _dump(res) if a.json else f"submitted and verified: {', '.join(res.verified)}"
 
 
@@ -168,6 +172,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("cmid", type=int)
     p.add_argument("files", nargs="+", type=Path)
     p.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    p.add_argument("--replace", action="store_true", help="replace files already submitted")
     sub.add_parser("mcp", help="run the MCP server (same as hse-lms-mcp)", add_help=False)
     return ap
 

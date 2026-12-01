@@ -95,6 +95,20 @@ def test__tools__submit_inline_base64__submitted() -> None:
     assert fake.submitted == {"r.pdf": PDF}
 
 
+def test__tools__submit_replace__replaces_existing_files() -> None:
+    # Arrange
+    fake = FakeLms(submitted={"old.pdf": PDF})
+    server = build_server(lms=make_lms(fake, allow_write=True), allow_submit=True)
+    payload = {"name": "r.pdf", "content_base64": base64.b64encode(PDF).decode()}
+
+    # Act
+    result = call(server, "submit_assignment", {"cmid": 102, "files": [payload], "replace": True})
+
+    # Assert
+    assert not result.is_error
+    assert fake.submitted == {"r.pdf": PDF}
+
+
 def test__tools__submit_bad_base64__error_explains() -> None:
     # Arrange
     server = build_server(lms=make_lms(FakeLms(), allow_write=True), allow_submit=True)

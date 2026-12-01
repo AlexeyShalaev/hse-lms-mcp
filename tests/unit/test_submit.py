@@ -88,3 +88,59 @@ def test__submit__file_comes_back_different__raises() -> None:
     # Act / Assert
     with pytest.raises(SubmissionError, match="did not come back intact"):
         make_lms(fake, allow_write=True).submit_assignment(102, [("a.pdf", PDF)])
+
+
+def test__submit__replace__old_files_swapped_for_new_in_one_save() -> None:
+    # Arrange
+    fake = FakeLms(submitted={"old.pdf": PDF})
+    new = PDF + b"%v2"
+
+    # Act
+    result = make_lms(fake, allow_write=True).submit_assignment(102, [("new.pdf", new)], replace=True)
+
+    # Assert
+    assert result.verified == ["new.pdf"]
+    assert fake.submitted == {"new.pdf": new}
+
+
+def test__submit__replace_same_name__old_draft_file_deleted_first() -> None:
+    # Arrange
+    fake = FakeLms(submitted={"report.pdf": PDF})
+    new = PDF + b"%v2"
+
+    # Act
+    make_lms(fake, allow_write=True).submit_assignment(102, [("report.pdf", new)], replace=True)
+
+    # Assert
+    assert fake.submitted == {"report.pdf": new}
+
+
+def test__submit__replace_draft_differs_from_submission__refused_untouched() -> None:
+    # Arrange
+    fake = FakeLms(submitted={"old.pdf": PDF}, draft_extra={"stray.pdf": PDF})
+
+    # Act / Assert
+    with pytest.raises(SubmissionError, match="not touching it"):
+        make_lms(fake, allow_write=True).submit_assignment(102, [("new.pdf", PDF)], replace=True)
+    assert fake.uploads == {}
+    assert fake.submitted == {"old.pdf": PDF}
+
+
+def test__submit__replace_delete_ignored__raises_before_upload() -> None:
+    # Arrange
+    fake = FakeLms(submitted={"old.pdf": PDF}, ignore_delete=True)
+
+    # Act / Assert
+    with pytest.raises(SubmissionError, match="still in the draft"):
+        make_lms(fake, allow_write=True).submit_assignment(102, [("new.pdf", PDF)], replace=True)
+    assert fake.uploads == {}
+
+
+def test__submit__replace_bad_new_file__refused_before_touching_draft() -> None:
+    # Arrange
+    fake = FakeLms(submitted={"old.pdf": PDF})
+
+    # Act / Assert
+    with pytest.raises(SubmissionError, match="accepted types"):
+        make_lms(fake, allow_write=True).submit_assignment(102, [("new.docx", PDF)], replace=True)
+    assert not any(path.endswith("draftfiles_ajax.php") for _, _, path in fake.log)

@@ -99,6 +99,9 @@ class FakeLms:
     password: str = "right"
     submitted: dict[str, bytes] = field(default_factory=dict)
     uploads: dict[str, bytes] = field(default_factory=dict)
+    draft: dict[str, bytes] = field(default_factory=dict)
+    draft_extra: dict[str, bytes] = field(default_factory=dict)
+    ignore_delete: bool = False
     truncate_first: int = 0
     expire_after_first_ajax: bool = False
     upload_reply: dict[str, Any] | None = None
@@ -182,9 +185,10 @@ class FakeLms:
         if req.method == "POST":
             if self.save_status != 303:
                 return html('<div class="alert-danger">Required</div>', self.save_status)
-            self.submitted.update(self.uploads)
+            self.submitted = dict(self.draft)
             return redirect("https://edu.hse.ru/mod/assign/view.php?id=102")
         if req.url.params.get("action") == "editsubmission":
+            self.draft = {**self.submitted, **self.draft_extra}
             return html(EDIT_FORM)
         if not self.submitted:
             return html(ASSIGN_EMPTY)
@@ -204,8 +208,17 @@ class FakeLms:
         body = req.content
         name = body.split(b'filename="', 1)[1].split(b'"', 1)[0].decode()
         start = body.index(b"\r\n\r\n", body.index(b'name="repo_upload_file"')) + 4
-        self.uploads[name] = body[start : body.index(b"\r\n--", start)]
+        if name in self.draft:
+            return httpx.Response(200, json={"event": "fileexists", "newfile": {"filename": name}})
+        self.uploads[name] = self.draft[name] = body[start : body.index(b"\r\n--", start)]
         return httpx.Response(200, json={"url": f"https://edu.hse.ru/draft/{name}", "file": name})
+
+    def draftfiles(self, req: httpx.Request) -> httpx.Response:
+        form = parse_qs(req.content.decode())
+        if req.url.params.get("action") == "delete" and not self.ignore_delete:
+            self.draft.pop(form["filename"][0], None)
+            return httpx.Response(200, json={"filepath": "/"})
+        return httpx.Response(200, json={"list": [{"filename": n} for n in self.draft]})
 
     def pluginfile(self, req: httpx.Request) -> httpx.Response:
         name = req.url.path.rsplit("/", 1)[-1]
@@ -261,6 +274,7 @@ ROUTES: dict[tuple[str, str], Callable[[FakeLms, httpx.Request], httpx.Response]
     ("edu.hse.ru", "/course/view.php"): FakeLms.course_page,
     ("edu.hse.ru", "/mod/assign/view.php"): FakeLms.assign,
     ("edu.hse.ru", "/repository/repository_ajax.php"): FakeLms.upload,
+    ("edu.hse.ru", "/repository/draftfiles_ajax.php"): FakeLms.draftfiles,
     ("edu.hse.ru", "/mod/resource/view.php"): FakeLms.resource,
     ("edu.hse.ru", "/mod/url/view.php"): FakeLms.url_module,
     ("edu.hse.ru", "/mod/page/view.php"): FakeLms.page,
