@@ -118,3 +118,20 @@ def test__cli__mcp_subcommand__delegates_to_server(monkeypatch: pytest.MonkeyPat
 
     # Assert
     assert seen == [["--transport", "http"]]
+
+
+def test__cli__submit_replace__shows_old_files_and_replaces(
+    fake: FakeLms, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    fake.submitted = {"old.pdf": PDF}
+    report = tmp_path / "report.pdf"
+    report.write_bytes(PDF)
+    monkeypatch.setattr("builtins.input", lambda prompt: "y")
+
+    # Act
+    out = run(capsys, "submit", "102", str(report), "--replace")
+
+    # Assert
+    assert "Replaces: old.pdf" in out
+    assert fake.submitted == {"report.pdf": PDF}

@@ -35,8 +35,8 @@ streamable HTTP with a bearer token).
 
 **It does not** work with other Moodle sites, other universities or other people's
 accounts; it has no teacher or admin features (grading, editing courses, enrolment);
-it does not start quiz attempts, post to forums, send messages, replace or delete an
-existing submission, or press a separate "Submit for grading" button; it does not use
+it does not start quiz attempts, post to forums, send messages, delete a submission
+without replacing it, or press a separate "Submit for grading" button; it does not use
 the Moodle REST/mobile web-service token (HSE does not issue one). There is no async
 API. It is unofficial and not affiliated with HSE.
 
@@ -100,7 +100,7 @@ timezone="Europe/Moscow", transport=None)`
 | `forum` | `cmid: int, limit=10, posts_per_discussion=20` | `list[Discussion]` with `posts: list[Post]` |
 | `read_file` | `target: str \| int` (pluginfile URL or resource cmid) | `tuple[str, bytes]` (name, content) |
 | `download` | `target: str \| int, dest_dir: Path \| str = "."` | `Path` of the saved file |
-| `submit_assignment` | `cmid: int, files: Iterable[Path \| str \| tuple[str, bytes]]` | `SubmitResult(cmid, uploaded, verified, status)` |
+| `submit_assignment` | `cmid: int, files: Iterable[Path \| str \| tuple[str, bytes]], *, replace=False` | `SubmitResult(cmid, uploaded, verified, status)` |
 | `course_state` | `course_id: int` | raw `core_courseformat_get_state` dict |
 | `ajax` | `method: str, args: dict` | raw `data` of a Moodle AJAX call |
 | `get` | `path: str` | `httpx.Response` of an edu.hse.ru page |
@@ -112,7 +112,7 @@ table as shown, language varies), `files: list[FileRef]`, `feedback`, `can_edit`
 
 MCP tools (server `hse-lms-mcp`): `whoami`, `list_courses`, `get_course`,
 `get_deadlines`, `get_module`, `get_grades`, `get_forum`, `download_file` and, only with
-`HSE_LMS_ALLOW_SUBMIT=1` or `--allow-submit`, `submit_assignment(cmid, file_paths?, files?)`
+`HSE_LMS_ALLOW_SUBMIT=1` or `--allow-submit`, `submit_assignment(cmid, file_paths?, files?, replace?)`
 where `files` items are `{name, content_base64}`.
 
 ## Rules that hold or break the code
@@ -125,8 +125,10 @@ where `files` items are `{name, content_base64}`.
 3. `module(cmid)` without `type` works only for modules this client already saw in
    `course()`. From a fresh client pass `type`, which `course()` and `deadlines()` give.
 4. Writes are opt-in: `Lms(allow_write=True)`. `submit_assignment` refuses an assignment
-   that already has submitted files and raises if a file does not come back with the same
-   SHA-256. Confirm with the user before calling it.
+   that already has submitted files unless `replace=True`, which removes the old files and
+   submits the new ones in one save. It raises if a file does not come back with the same
+   SHA-256 or an old file is left. Confirm with the user before calling it, and get an
+   explicit yes before `replace=True`.
 5. If `submission.needs_final_submit` is `True` after submitting, the assignment wants a
    separate "Submit for grading" press; the library does not do it.
 6. `rows`, `dates` and titles are the LMS's own text, in Russian or English depending on

@@ -43,7 +43,7 @@ submit_assignment exists only when the server owner enabled writes; confirm with
 
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
 SAVE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
-SUBMIT = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True)
+SUBMIT = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True)
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
@@ -180,18 +180,24 @@ def build_server(
         @server.tool(annotations=SUBMIT)
         @_explain
         def submit_assignment(
-            cmid: int, file_paths: list[str] | None = None, files: list[InlineFile] | None = None
+            cmid: int,
+            file_paths: list[str] | None = None,
+            files: list[InlineFile] | None = None,
+            replace: Annotated[
+                bool, Field(description="Replace files already submitted; only when the user asked to replace")
+            ] = False,
         ) -> SubmitResult:
             """Upload files as the user's submission to an assignment and save it, then verify the upload.
             Only call after the user explicitly confirmed which files go to which assignment.
             file_paths are paths on the server's machine; use files (base64) when the server is remote.
-            Refuses if the submission already has files."""
+            If the submission already has files it is refused unless replace is true; replacing removes the
+            old files, so confirm that with the user too."""
             items: list[FileInput] = [Path(p) for p in file_paths or []]
             try:
                 items += [(f.name, base64.b64decode(f.content_base64, validate=True)) for f in files or []]
             except binascii.Error as e:
                 raise ValueError(f"content_base64 is not valid base64: {e}") from e
-            return client().submit_assignment(cmid, items)
+            return client().submit_assignment(cmid, items, replace=replace)
 
     return server
 

@@ -652,12 +652,18 @@ class Lms:
     # ------------------------------------------------------------------ writing
 
     @_session
-    def submit_assignment(self, cmid: int, files: Iterable[FileInput]) -> SubmitResult:
+    def submit_assignment(self, cmid: int, files: Iterable[FileInput], *, replace: bool = False) -> SubmitResult:
         """Upload files as your submission and save it. Needs ``allow_write=True``.
 
-        Refuses an assignment that already has submitted files (replacing is not supported yet). Checks the
-        number, size and extensions of the files against the assignment settings first, and after saving
-        downloads every file back and compares SHA-256.
+        An assignment that already has submitted files is refused unless ``replace=True``; then the old files
+        are removed from the draft and the new ones take their place in one save. Checks the number, size and
+        extensions of the files against the assignment settings first, and after saving downloads every file
+        back and compares SHA-256.
+
+        Args:
+            cmid: the assignment's course module id.
+            files: paths, or ``(name, content)`` pairs.
+            replace: replace the files already submitted instead of refusing.
 
         Raises:
             WriteNotAllowedError: the client is read-only.
@@ -670,11 +676,13 @@ class Lms:
         before = parsing.submission_status(self.get(view).text, BASE_URL)
         if before is None:
             raise SubmissionError("no submission status on the page: not an assignment or no access")
-        if before.files:
+        if before.files and not replace:
             names = ", ".join(f.name for f in before.files)
-            raise SubmissionError(f"the submission already has files: {names}; replacing is not supported yet")
+            raise SubmissionError(f"the submission already has files: {names}; pass replace=True to replace them")
         form = _SubmissionForm.read(self.get(f"{view}&action=editsubmission").text)
         form.check(items)
+        if before.files:
+            self._clear_draft(form, {f.name for f in before.files})
         for name, body in items:
             self._upload(form, name, body)
         r = self._request(
@@ -696,7 +704,40 @@ class Lms:
         missing = sorted(set(sent) - set(verified))
         if missing:
             raise SubmissionError("saved, but these files did not come back intact: " + ", ".join(missing))
+        leftover = sorted(f.name for f in after.files if f.name not in sent)
+        if leftover:
+            raise SubmissionError("saved, but old files are still in the submission: " + ", ".join(leftover))
         return SubmitResult(cmid=int(cmid), uploaded=list(sent), verified=verified, status=after)
+
+    def _draft(self, form: _SubmissionForm, action: str, **extra: str) -> Any:
+        r = self._request(
+            "POST",
+            f"{BASE_URL}/repository/draftfiles_ajax.php",
+            params={"action": action},
+            data={
+                "sesskey": self.sesskey or "",
+                "client_id": form.client_id,
+                "itemid": form.hidden["files_filemanager"],
+                "filepath": "/",
+                **extra,
+            },
+        )
+        try:
+            return r.json()
+        except ValueError as e:
+            raise SubmissionError(f"draft {action} returned HTTP {r.status_code}, not JSON") from e
+
+    def _clear_draft(self, form: _SubmissionForm, expected: set[str]) -> None:
+        """Empty the draft copy of the submission, after checking it holds exactly the submitted files."""
+        listed = {str(f.get("filename")) for f in self._draft(form, "list").get("list") or []}
+        if listed != expected:
+            raise SubmissionError(
+                f"the draft holds {sorted(listed)}, the submission {sorted(expected)}; not touching it"
+            )
+        for name in sorted(listed):
+            self._draft(form, "delete", filename=name)
+        if self._draft(form, "list").get("list"):
+            raise SubmissionError("old files are still in the draft after deleting them")
 
     def _upload(self, form: _SubmissionForm, name: str, body: bytes) -> None:
         r = self._request(
