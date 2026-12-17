@@ -31,7 +31,8 @@ calendar deadlines across all courses, activity details (assignment status and
 feedback, page text, url targets, quiz info, folder files), the user's grade report,
 forum posts, file downloads. It can submit files to an assignment when writes are
 explicitly enabled. `Sop` covers the student evaluation of teaching (СОП) at
-`https://lms.hse.ru/rt` with the same SSO session. It ships as a Python SDK, a CLI and an MCP server (stdio or
+`https://lms.hse.ru/rt` with the same SSO session, and `ServiceDesk` reads the user's requests on the HSE
+service desk `https://pmo.hse.ru` (Jira Service Management) read-only. It ships as a Python SDK, a CLI and an MCP server (stdio or
 streamable HTTP with a bearer token).
 
 **It does not** work with other Moodle sites, other universities or other people's
@@ -134,6 +135,23 @@ invent ratings or comments: the survey is mandatory and counts in decisions abou
 teachers. MCP: `sop_list_events`, `sop_get_form`, and `sop_submit(event_id, answers,
 confirm, allow_partial?)` only with `HSE_LMS_ALLOW_SOP_SUBMIT=1`; `confirm` must be true.
 
+### Service desk (`ServiceDesk`)
+
+`ServiceDesk(lms=None, **lms_kwargs)` logs in to pmo.hse.ru through the same Keycloak
+session and reads Atlassian's `/rest/servicedeskapi`. No create methods.
+
+| Method | Arguments | Returns |
+|---|---|---|
+| `requests` | `status="ALL_REQUESTS"` (`OPEN_REQUESTS`, `CLOSED_REQUESTS`), `ownership="OWNED_REQUESTS"`, `search=None`, `limit=100` | `list[SdRequest(key, summary, status, created, url, fields)]` |
+| `request` | `key: str` | `SdRequestDetail` with `comments: list[SdComment]` |
+| `desks` | | `list[ServiceDeskInfo(id, name, key, url)]` |
+| `request_types` | `service_desk_id, search=None` | `list[SdRequestType]` |
+| `request_type_fields` | `service_desk_id, request_type_id` | `list[SdField(id, name, required, options)]` |
+| `get` | `path, params=None` | raw JSON of a GET on pmo.hse.ru |
+
+MCP tools: `servicedesk_list_requests`, `servicedesk_get_request`, `servicedesk_list_desks`,
+`servicedesk_list_request_types`, `servicedesk_get_request_type_fields`, all read-only.
+
 ## Rules that hold or break the code
 
 1. One account per `Lms` and per MCP server process. Do not build a shared service that
@@ -209,6 +227,7 @@ files, no files to submit.
 | [Quick start](guide/quickstart.md) | first install, login, CLI and MCP connection |
 | [Client setup](guide/clients.md) | MCP config for Claude Code, Claude Desktop, Codex, OpenCode, oh-my-pi, Cursor, VS Code, Zed, Gemini CLI |
 | [Configuration](guide/configuration.md) | credentials order, environment variables, files on disk |
+| [Service desk](guide/servicedesk.md) | requests on pmo.hse.ru: CLI, SDK, MCP tools |
 | [Teaching evaluation](guide/sop.md) | СОП on lms.hse.ru: login chain, CLI, SDK, MCP tools |
 | [Advanced](guide/advanced.md) | running the MCP server on your own host, submissions, the login chain |
 | [API reference](reference/index.md) | an exact signature or docstring — HTML only |

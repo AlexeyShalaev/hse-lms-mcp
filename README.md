@@ -70,6 +70,7 @@ claude mcp add hse-lms -- uvx hse-lms-mcp
 | Скачать файл | `download(url_or_cmid)` | `download` | `download_file` |
 | Сдать задание (выключено по умолчанию) | `submit_assignment(cmid, files)` | `submit` | `submit_assignment` |
 | Оценка преподавания (СОП): раунды, вопросы, отправка (выключена по умолчанию) | `Sop().events()`, `form()`, `submit()` | `sop list\|form\|submit` | `sop_*` |
+| Обращения в сервис-деск pmo.hse.ru: статусы, ответы, формы заявок | `ServiceDesk().requests()` и др. | `desk …` | `servicedesk_*` |
 
 **Вход** двумя способами, их можно сочетать:
 
@@ -112,6 +113,7 @@ with Lms() as lms:  # или Lms(cookie="..."), Lms(username="...", password="..
 - [Настройка](https://alexeyshalaev.github.io/hse-lms-mcp/guide/configuration/): учётные данные, переменные, файлы
 - [Свой сервер и сдача заданий](https://alexeyshalaev.github.io/hse-lms-mcp/guide/advanced/)
 - [Оценка преподавания (СОП)](https://alexeyshalaev.github.io/hse-lms-mcp/guide/sop/): lms.hse.ru/rt
+- [Обращения в сервис-деск](https://alexeyshalaev.github.io/hse-lms-mcp/guide/servicedesk/): pmo.hse.ru, только чтение
 - [API](https://alexeyshalaev.github.io/hse-lms-mcp/reference/)
 
 ## Разработка

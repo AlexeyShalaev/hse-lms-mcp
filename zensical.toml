@@ -21,6 +21,7 @@ nav = [
         { "Настройка" = "guide/configuration.md" },
         { "Свой сервер и сдача заданий" = "guide/advanced.md" },
         { "Оценка преподавания (СОП)" = "guide/sop.md" },
+        { "Обращения в сервис-деск" = "guide/servicedesk.md" },
     ] },
     { "API" = "reference/index.md" },
     { "Изменения" = "changelog.md" },

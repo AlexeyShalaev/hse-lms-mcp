@@ -22,7 +22,7 @@ import keyring
 import keyring.errors
 
 KEYRING_SERVICE = "hse-lms"
-COOKIE_HOSTS = frozenset({"edu.hse.ru", "saml.hse.ru", "lms.hse.ru", "lk.hse.ru"})
+COOKIE_HOSTS = frozenset({"edu.hse.ru", "saml.hse.ru", "lms.hse.ru", "lk.hse.ru", "pmo.hse.ru"})
 
 
 def config_dir() -> Path:

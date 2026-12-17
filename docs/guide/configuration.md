@@ -29,7 +29,7 @@ Lms(cookie="MoodleSession=...")  # или просто значение
 
 | Файл | Что в нём |
 |---|---|
-| `session.json` | куки edu.hse.ru, saml.hse.ru и lms.hse.ru, права 600; переживает перезапуски |
+| `session.json` | куки edu.hse.ru, saml.hse.ru, lms.hse.ru и pmo.hse.ru, права 600; переживает перезапуски |
 | `credentials.json` | логин и пароль, если нет связки ключей |
 | `config.json` | только логин |
 

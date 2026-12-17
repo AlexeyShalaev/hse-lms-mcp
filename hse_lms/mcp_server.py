@@ -38,12 +38,18 @@ from .models import (
     Discussion,
     GradeItem,
     ModuleDetail,
+    SdField,
+    SdRequest,
+    SdRequestDetail,
+    SdRequestType,
+    ServiceDeskInfo,
     SessionInfo,
     SopEvents,
     SopForm,
     SopSubmitResult,
     SubmitResult,
 )
+from .servicedesk import ServiceDesk
 from .sop import Sop
 
 INSTRUCTIONS = """\
@@ -56,6 +62,9 @@ sop_* tools cover the student evaluation of teaching (СОП, lms.hse.ru/rt), sa
 mandatory and its results count in decisions about teachers: every rating and comment must come from the user.
 Never invent or "suggest by default" answers. sop_submit exists only when enabled; show the user the full list of
 answers and send only after they approve it.
+servicedesk_* tools read the user's requests (обращения) on pmo.hse.ru, the HSE service desk, same HSE login:
+statuses, filled fields, staff replies, and the forms of request types. They never create a request: for
+applications (scholarship, dormitory, documents) help the user prepare the answers and let them submit in the browser.
 """
 
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
@@ -120,6 +129,7 @@ def build_server(
     sop_write = _env_flag("HSE_LMS_ALLOW_SOP_SUBMIT") if allow_sop_submit is None else allow_sop_submit
     state: dict[str, Lms] = {}
     surveys: dict[str, Sop] = {}
+    desks: dict[str, ServiceDesk] = {}
     guard = threading.Lock()
 
     def client() -> Lms:
@@ -134,6 +144,13 @@ def build_server(
             if "sop" not in surveys:
                 surveys["sop"] = Sop(lms_client, allow_submit=sop_write)
             return surveys["sop"]
+
+    def desk() -> ServiceDesk:
+        lms_client = client()
+        with guard:
+            if "desk" not in desks:
+                desks["desk"] = ServiceDesk(lms_client)
+            return desks["desk"]
 
     server = MCPServer(
         "hse-lms",
@@ -218,6 +235,42 @@ def build_server(
         """Questions of an open СОП questionnaire: name, kind (choice | text), text, course/teacher context and
         options. Opening it starts the site's 2-hour window to answer."""
         return sop().form(event_id)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def servicedesk_list_requests(
+        status: Annotated[str, Field(description="OPEN_REQUESTS | CLOSED_REQUESTS | ALL_REQUESTS")] = "ALL_REQUESTS",
+        search: Annotated[str | None, Field(description="Text to find in the summary")] = None,
+        limit: int = 50,
+    ) -> list[SdRequest]:
+        """The user's requests on the HSE service desk (pmo.hse.ru) with status, dates and filled fields."""
+        return desk().requests(status=status, search=search, limit=limit)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def servicedesk_get_request(
+        key: Annotated[str, Field(description="Issue key, e.g. ITSUPP-70734")],
+    ) -> SdRequestDetail:
+        """One request with its fields and the comments the user can see, including staff replies."""
+        return desk().request(key)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def servicedesk_list_desks() -> list[ServiceDeskInfo]:
+        """Service desks (portals) of pmo.hse.ru available to the user."""
+        return desk().desks()
+
+    @server.tool(annotations=READ)
+    @_explain
+    def servicedesk_list_request_types(service_desk_id: int, search: str | None = None) -> list[SdRequestType]:
+        """Kinds of requests a service desk accepts, e.g. certificates, dormitory, scholarship."""
+        return desk().request_types(service_desk_id, search)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def servicedesk_get_request_type_fields(service_desk_id: int, request_type_id: int) -> list[SdField]:
+        """Fields of a request form with allowed values, to help the user prepare it. Nothing is submitted."""
+        return desk().request_type_fields(service_desk_id, request_type_id)
 
     if sop_write:
 
