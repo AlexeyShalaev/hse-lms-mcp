@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.3.0...hse-lms-mcp-v0.3.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* clean the link of lk.hse.ru requests ([#14](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/14)) ([8ceeca2](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/8ceeca2d7e55108adda4dd7c658a882d69168b5a))
+* show the request type for service desk requests without a summary ([#12](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/12)) ([776bfcc](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/776bfcc8049cfbda1bab7807143e913164f6a65b))
+
 ## [0.3.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.2.0...hse-lms-mcp-v0.3.0) (2026-12-17)
 
 
