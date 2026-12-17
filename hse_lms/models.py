@@ -186,6 +186,7 @@ class SdRequest(BaseModel):
     created: datetime | None = None
     service_desk_id: str | None = None
     request_type_id: str | None = None
+    request_type: str | None = Field(default=None, description="Name of the request type, e.g. a certificate")
     url: str | None = None
     fields: dict[str, str] = Field(default_factory=dict, description="Filled form fields by label")
 

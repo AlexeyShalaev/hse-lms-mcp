@@ -76,9 +76,11 @@ def _request(d: dict[str, Any]) -> dict[str, Any]:
         (_flat(f.get("value")) for f in d.get("requestFieldValues") or [] if f.get("fieldId") == "summary"), ""
     )
     status = d.get("currentStatus") or {}
+    kind = (d.get("requestType") or {}).get("name") if isinstance(d.get("requestType"), dict) else None
     return {
         "key": str(d.get("issueKey") or d.get("issueId") or ""),
-        "summary": summary,
+        "summary": summary or kind or "",
+        "request_type": kind,
         "status": status.get("status"),
         "status_date": _when(status.get("statusDate")),
         "created": _when(d.get("createdDate")),
@@ -192,7 +194,7 @@ class ServiceDesk:
             raise ValueError(f"status must be one of {', '.join(STATUSES)}")
         if ownership not in OWNERSHIP:
             raise ValueError(f"ownership must be one of {', '.join(OWNERSHIP)}")
-        params: dict[str, Any] = {"requestStatus": status, "requestOwnership": ownership}
+        params: dict[str, Any] = {"requestStatus": status, "requestOwnership": ownership, "expand": "requestType"}
         if search:
             params["searchTerm"] = search
         return [SdRequest(**_request(d)) for d in self._pages(f"{API}/request", params, limit)]
@@ -202,7 +204,7 @@ class ServiceDesk:
         key = key.strip().upper()
         if not key.replace("-", "").isalnum():
             raise ValueError(f"bad request key {key!r}")
-        base = _request(self.get(f"{API}/request/{quote(key)}"))
+        base = _request(self.get(f"{API}/request/{quote(key)}", {"expand": "requestType"}))
         comments = [
             SdComment(
                 author=(c.get("author") or {}).get("displayName"),

@@ -25,7 +25,7 @@ def test__login__sso__lands_on_portal_page() -> None:
     reqs = desk.requests()
 
     # Assert
-    assert [r.key for r in reqs] == ["ITSUPP-1", "DOOP-2"]
+    assert [r.key for r in reqs] == ["ITSUPP-1", "DOOP-2", "REQUEST-3"]
     assert fake.password_posts == 0
     assert ("GET", "pmo.hse.ru", "/servicedesk/customer/portals") in fake.log
     assert desk.user == "student@edu.hse.ru"
@@ -53,7 +53,7 @@ def test__default_lms_created(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
 
 def test__requests__fields_flattened_and_dates() -> None:
     # Act
-    first, second = make_desk(FakePmo(pmo_alive=True, landed=True)).requests()
+    first, second, third = make_desk(FakePmo(pmo_alive=True, landed=True)).requests()
 
     # Assert
     assert first.summary == "Cannot upload"
@@ -64,13 +64,14 @@ def test__requests__fields_flattened_and_dates() -> None:
     assert first.fields == {"Тема": "Cannot upload", "Формат": "PDF / A4", "Список": "a, b, 3"}
     assert first.url == "https://pmo.hse.ru/servicedesk/customer/portal/81/ITSUPP-1"
     assert "student@edu.hse.ru" not in first.model_dump_json()
-    assert (second.key, second.status, second.created) == ("DOOP-2", None, None)
+    assert (second.key, second.status, second.created, second.request_type) == ("DOOP-2", None, None, None)
+    assert (third.summary, third.request_type) == ("Выписка из зачетки", "Выписка из зачетки")
 
 
 def test__requests__paginated_and_limited() -> None:
     fake = FakePmo(pmo_alive=True, landed=True, page_size=1)
     desk = make_desk(fake)
-    assert len(desk.requests()) == 2
+    assert len(desk.requests()) == 3
     assert len(desk.requests(limit=1)) == 1
 
 
