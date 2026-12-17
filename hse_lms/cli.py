@@ -8,6 +8,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Sequence
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from pydantic import BaseModel
 from .client import Lms
 from .config import keyring_set, private_write
 from .errors import LmsError
+from .lk import Lk
 from .models import Deadline
 from .servicedesk import ServiceDesk
 from .sop import Sop
@@ -190,6 +192,40 @@ def _cmd_desk(lms: Lms, a: argparse.Namespace) -> str:
     return _dump(desk.request_type_fields(a.service_desk_id, a.request_type_id))
 
 
+def _cmd_lk(lms: Lms, a: argparse.Namespace) -> str:
+    lk = Lk(lms)
+    if a.lk_cmd == "profile":
+        return _dump(lk.profile())
+    if a.lk_cmd == "schedule":
+        lessons = lk.schedule(date.fromisoformat(a.start) if a.start else None, a.days)
+        if a.json:
+            return _dump(lessons)
+        return "\n".join(
+            f"{x.day:%a %d.%m} {x.begin}-{x.end} | {x.room or '-':<6} | {x.kind or '':<12.12} | {x.name}"
+            for x in lessons
+        )
+    if a.lk_cmd == "grants":
+        return _dump(lk.grants())
+    if a.lk_cmd == "notifications":
+        return _dump(lk.notifications(unread_only=a.unread, limit=a.limit))
+    if a.lk_cmd == "news":
+        items = lk.news(limit=a.limit)
+        return (
+            _dump(items) if a.json else "\n".join(f"{n.day or ''!s:<10} {n.title}\n           {n.url}" for n in items)
+        )
+    if a.lk_cmd in ("claims", "tasks"):
+        found = lk.claims(a.limit) if a.lk_cmd == "claims" else lk.tasks(a.limit)
+        if a.json:
+            return _dump(found)
+        return "\n".join(
+            f"{c.number:<10} {f'{c.created:%d.%m.%Y}' if c.created else '':<10} {c.state or '-':<12} "
+            f"{c.system or '-':<12} {c.service or c.title}"
+            for c in found
+        )
+    found_sections = lk.sections(include_dpo=a.all)
+    return _dump(found_sections) if a.json else "\n".join(f"{x.id:>5}  {x.name}  ({x.url})" for x in found_sections)
+
+
 _COMMANDS: dict[str, Callable[[Lms, argparse.Namespace], str]] = {
     "login": _cmd_login,
     "courses": _cmd_courses,
@@ -202,6 +238,7 @@ _COMMANDS: dict[str, Callable[[Lms, argparse.Namespace], str]] = {
     "submit": _cmd_submit,
     "sop": _cmd_sop,
     "desk": _cmd_desk,
+    "lk": _cmd_lk,
 }
 
 
@@ -265,6 +302,24 @@ def build_parser() -> argparse.ArgumentParser:
     q = desk.add_parser("fields", help="fields of a request form")
     q.add_argument("service_desk_id", type=int)
     q.add_argument("request_type_id", type=int)
+    p = sub.add_parser("lk", help="your personal cabinet on lk.hse.ru: timetable, grants, requests, read-only")
+    lk = p.add_subparsers(dest="lk_cmd", required=True)
+    lk.add_parser("profile", help="name, roles and study programmes")
+    q = lk.add_parser("schedule", help="timetable")
+    q.add_argument("--from", dest="start", help="first day, YYYY-MM-DD (default today)")
+    q.add_argument("--days", type=int, default=7, help="how many days, at most 62")
+    lk.add_parser("grants", help="scholarships in force")
+    q = lk.add_parser("notifications", help="notifications")
+    q.add_argument("--unread", action="store_true")
+    q.add_argument("--limit", type=int, default=20)
+    q = lk.add_parser("news", help="news picked for you")
+    q.add_argument("--limit", type=int, default=15)
+    q = lk.add_parser("claims", help="your requests in all HSE back offices")
+    q.add_argument("--limit", type=int, default=100)
+    q = lk.add_parser("tasks", help="BPM tasks assigned to you")
+    q.add_argument("--limit", type=int, default=100)
+    q = lk.add_parser("sections", help="pages of the cabinet available to you")
+    q.add_argument("--all", action="store_true", help="include the continuing-education marketplace")
     sub.add_parser("mcp", help="run the MCP server (same as hse-lms-mcp)", add_help=False)
     return ap
 

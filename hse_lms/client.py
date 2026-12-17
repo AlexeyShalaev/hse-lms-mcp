@@ -363,8 +363,21 @@ class Lms:
     ) -> str:
         """Walk an HSE Keycloak login chain from ``start`` until it lands on ``home`` outside ``not_done`` paths.
 
-        The same Keycloak SSO session serves edu.hse.ru and the other HSE sites (lms.hse.ru via lk.hse.ru).
+        The same Keycloak SSO session serves edu.hse.ru and the other HSE sites (lms.hse.ru via lk.hse.ru,
+        pmo.hse.ru, lk.hse.ru). Returns ``sso`` or ``password``.
         """
+        return self._sso_walk(password_prompt, start=start, hosts=hosts, home=home, not_done=not_done)[0]
+
+    def _sso_walk(
+        self,
+        password_prompt: Callable[[str], str | None] | None,
+        *,
+        start: str,
+        hosts: frozenset[str],
+        home: str,
+        not_done: tuple[str, ...],
+    ) -> tuple[str, str]:
+        """`_sso` that also returns the URL it landed on (not requested yet)."""
         url, method, data = start, "GET", None
         used_password = False
         for _ in range(12):
@@ -374,8 +387,8 @@ class Lms:
                 if not _host_ok(loc, hosts):
                     raise UnsafeRedirectError(_describe(loc))
                 p = urlparse(loc)
-                if p.hostname == home and not p.path.startswith(not_done):
-                    return "password" if used_password else "sso"
+                if p.hostname == home and not (not_done and p.path.startswith(not_done)):
+                    return ("password" if used_password else "sso"), loc
                 url, method, data = loc, "GET", None
                 continue
             if r.status_code != 200:

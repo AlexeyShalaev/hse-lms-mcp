@@ -19,6 +19,7 @@ import os
 import sys
 import threading
 from collections.abc import Awaitable, Callable, MutableMapping, Sequence
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Any, ParamSpec, TypeVar
 
@@ -31,12 +32,20 @@ from pydantic import BaseModel, Field
 from .__version__ import __version__
 from .client import FileInput, Lms
 from .errors import LmsError
+from .lk import Lk
 from .models import (
     Course,
     CourseContents,
     Deadline,
     Discussion,
     GradeItem,
+    LkClaim,
+    LkGrant,
+    LkLesson,
+    LkNews,
+    LkNotifications,
+    LkProfile,
+    LkSection,
     ModuleDetail,
     SdField,
     SdRequest,
@@ -65,6 +74,9 @@ answers and send only after they approve it.
 servicedesk_* tools read the user's requests (обращения) on pmo.hse.ru, the HSE service desk, same HSE login:
 statuses, filled fields, staff replies, and the forms of request types. They never create a request: for
 applications (scholarship, dormitory, documents) help the user prepare the answers and let them submit in the browser.
+lk_* tools read the personal cabinet lk.hse.ru, same HSE login: timetable (lk_get_schedule), study programmes,
+scholarships, notifications, news, and lk_list_claims, the one list of the user's requests across HSE back offices
+(pmo.hse.ru, bpm.hse.ru, Camunda). Read-only: they never file, cancel or change anything.
 """
 
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
@@ -130,6 +142,7 @@ def build_server(
     state: dict[str, Lms] = {}
     surveys: dict[str, Sop] = {}
     desks: dict[str, ServiceDesk] = {}
+    cabinets: dict[str, Lk] = {}
     guard = threading.Lock()
 
     def client() -> Lms:
@@ -151,6 +164,13 @@ def build_server(
             if "desk" not in desks:
                 desks["desk"] = ServiceDesk(lms_client)
             return desks["desk"]
+
+    def cabinet() -> Lk:
+        lms_client = client()
+        with guard:
+            if "lk" not in cabinets:
+                cabinets["lk"] = Lk(lms_client)
+            return cabinets["lk"]
 
     server = MCPServer(
         "hse-lms",
@@ -271,6 +291,58 @@ def build_server(
     def servicedesk_get_request_type_fields(service_desk_id: int, request_type_id: int) -> list[SdField]:
         """Fields of a request form with allowed values, to help the user prepare it. Nothing is submitted."""
         return desk().request_type_fields(service_desk_id, request_type_id)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def lk_get_profile() -> LkProfile:
+        """The user's name, e-mail, roles and study programmes (group, year, status) from lk.hse.ru."""
+        return cabinet().profile()
+
+    @server.tool(annotations=READ)
+    @_explain
+    def lk_get_schedule(
+        start: Annotated[date | None, Field(description="First day, YYYY-MM-DD; today by default")] = None,
+        days: Annotated[int, Field(description="How many days, 1-62")] = 7,
+    ) -> list[LkLesson]:
+        """The user's class timetable: day, time (Moscow), course, kind, room, building, lecturer, online links."""
+        return cabinet().schedule(start, days)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def lk_list_grants() -> list[LkGrant]:
+        """Scholarships and grants in force with the order that granted them (no amounts)."""
+        return cabinet().grants()
+
+    @server.tool(annotations=READ)
+    @_explain
+    def lk_list_notifications(unread_only: bool = False, limit: int = 20) -> LkNotifications:
+        """Notifications of the personal cabinet, newest first, with the unread count."""
+        return cabinet().notifications(unread_only=unread_only, limit=limit)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def lk_list_news(limit: int = 15) -> list[LkNews]:
+        """HSE news the cabinet picks for the user."""
+        return cabinet().news(limit=limit)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def lk_list_claims(limit: int = 50) -> list[LkClaim]:
+        """All the user's requests (заявки: certificates, military registration, service desk tickets) from every
+        HSE back office in one list, newest first, with state and a link to the request."""
+        return cabinet().claims(limit)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def lk_list_tasks(limit: int = 50) -> list[LkClaim]:
+        """BPM tasks assigned to the user (approvals and the like), newest first."""
+        return cabinet().tasks(limit)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def lk_list_sections() -> list[LkSection]:
+        """Pages of lk.hse.ru this account can open, to see what else the cabinet offers."""
+        return cabinet().sections()
 
     if sop_write:
 
