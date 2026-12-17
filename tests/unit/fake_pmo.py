@@ -31,6 +31,12 @@ REQUESTS = [
         "_links": {"web": "https://pmo.hse.ru/servicedesk/customer/portal/81/ITSUPP-1"},
     },
     {"issueKey": "DOOP-2", "requestFieldValues": [{"fieldId": "summary", "value": "Second"}], "currentStatus": {}},
+    {
+        "issueKey": "REQUEST-3",
+        "requestFieldValues": [{"fieldId": "customfield_5", "label": "Формат получения", "value": "PDF"}],
+        "currentStatus": {"status": "Выполнено"},
+        "requestType": {"id": "77", "name": "Выписка из зачетки"},
+    },
 ]
 COMMENTS = [
     {"id": "1", "body": "Please help", "public": True, "author": {"displayName": "Test Student"}, "created": WHEN},
