@@ -352,17 +352,29 @@ class Lms:
             )
         return user, pw
 
-    def _sso(self, password_prompt: Callable[[str], str | None] | None) -> str:
-        url, method, data = f"{BASE_URL}/auth/oidckc/", "GET", None
+    def _sso(
+        self,
+        password_prompt: Callable[[str], str | None] | None,
+        *,
+        start: str = f"{BASE_URL}/auth/oidckc/",
+        hosts: frozenset[str] = frozenset({LMS_HOST, SSO_HOST}),
+        home: str = LMS_HOST,
+        not_done: tuple[str, ...] = ("/login/", "/auth/"),
+    ) -> str:
+        """Walk an HSE Keycloak login chain from ``start`` until it lands on ``home`` outside ``not_done`` paths.
+
+        The same Keycloak SSO session serves edu.hse.ru and the other HSE sites (lms.hse.ru via lk.hse.ru).
+        """
+        url, method, data = start, "GET", None
         used_password = False
         for _ in range(12):
             r = self._request(method, url, data=data)
             if r.status_code in _REDIRECT:
                 loc = urljoin(url, str(r.headers.get("location", "")))
-                if not _host_ok(loc, {LMS_HOST, SSO_HOST}):
+                if not _host_ok(loc, hosts):
                     raise UnsafeRedirectError(_describe(loc))
                 p = urlparse(loc)
-                if p.hostname == LMS_HOST and not p.path.startswith(("/login/", "/auth/")):
+                if p.hostname == home and not p.path.startswith(not_done):
                     return "password" if used_password else "sso"
                 url, method, data = loc, "GET", None
                 continue
@@ -373,14 +385,14 @@ class Lms:
                 (
                     f
                     for f in page.find_all("form")
-                    if urlparse(urljoin(url, str(f.get("action", "")))).hostname == LMS_HOST
+                    if urlparse(urljoin(url, str(f.get("action", "")))).hostname in hosts - {SSO_HOST}
                 ),
                 None,
             )
-            if back is not None:  # Keycloak form_post page: code and state go back to edu.hse.ru
+            if back is not None:  # Keycloak form_post page: code and state go back to the site
                 url, method = urljoin(url, str(back["action"])), "POST"
                 data = {str(i["name"]): str(i.get("value", "")) for i in back.find_all("input") if i.get("name")}
-                if not _host_ok(url, {LMS_HOST}):
+                if not _host_ok(url, hosts - {SSO_HOST}):
                     raise UnsafeRedirectError(_describe(url))
                 continue
             form = page.select_one("form#kc-form-login")

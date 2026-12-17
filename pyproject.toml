@@ -116,7 +116,7 @@ ignore = ["TRY003", "ANN401", "RUF012", "S104", "ANN204", "N802", "PERF401", "SI
 # rather than a leak. Annotations are not on this list -- mypy reads
 # hse_lms/ and never tests/, so ruff is the only thing holding that line here.
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["S101", "S105", "S106", "S107"]
+"tests/**/*.py" = ["S101", "S105", "S106", "S107", "RUF001"]
 # The command line talks to a person: printing is its job.
 "hse_lms/cli.py" = ["T201"]
 

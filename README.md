@@ -69,6 +69,7 @@ claude mcp add hse-lms -- uvx hse-lms-mcp
 | Форум (объявления) | `forum(cmid)` | `forum <cmid>` | `get_forum` |
 | Скачать файл | `download(url_or_cmid)` | `download` | `download_file` |
 | Сдать задание (выключено по умолчанию) | `submit_assignment(cmid, files)` | `submit` | `submit_assignment` |
+| Оценка преподавания (СОП): раунды, вопросы, отправка (выключена по умолчанию) | `Sop().events()`, `form()`, `submit()` | `sop list\|form\|submit` | `sop_*` |
 
 **Вход** двумя способами, их можно сочетать:
 
@@ -110,6 +111,7 @@ with Lms() as lms:  # или Lms(cookie="..."), Lms(username="...", password="..
 - [Подключение к ИИ-клиентам](https://alexeyshalaev.github.io/hse-lms-mcp/guide/clients/): Claude Code, Codex, OpenCode, oh-my-pi, Cursor, VS Code, Zed, Gemini CLI
 - [Настройка](https://alexeyshalaev.github.io/hse-lms-mcp/guide/configuration/): учётные данные, переменные, файлы
 - [Свой сервер и сдача заданий](https://alexeyshalaev.github.io/hse-lms-mcp/guide/advanced/)
+- [Оценка преподавания (СОП)](https://alexeyshalaev.github.io/hse-lms-mcp/guide/sop/): lms.hse.ru/rt
 - [API](https://alexeyshalaev.github.io/hse-lms-mcp/reference/)
 
 ## Разработка

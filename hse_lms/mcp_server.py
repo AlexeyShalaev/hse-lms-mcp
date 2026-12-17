@@ -5,7 +5,7 @@ Remote (HTTP):   ``HSE_LMS_MCP_TOKEN=... hse-lms-mcp --transport http --host 0.0
 
 Configuration comes from the environment: ``HSE_LMS_COOKIE``, ``HSE_LMS_USERNAME``, ``HSE_LMS_PASSWORD``
 (or ``HSE_LMS_PASSWORD_FILE``), ``HSE_LMS_HOME``, ``HSE_LMS_DOWNLOAD_DIR``, ``HSE_LMS_ALLOW_SUBMIT=1``,
-``HSE_LMS_MCP_TOKEN``.
+``HSE_LMS_MCP_TOKEN``, ``HSE_LMS_ALLOW_SOP_SUBMIT=1`` (filling the teaching evaluation).
 """
 
 from __future__ import annotations
@@ -31,7 +31,20 @@ from pydantic import BaseModel, Field
 from .__version__ import __version__
 from .client import FileInput, Lms
 from .errors import LmsError
-from .models import Course, CourseContents, Deadline, Discussion, GradeItem, ModuleDetail, SessionInfo, SubmitResult
+from .models import (
+    Course,
+    CourseContents,
+    Deadline,
+    Discussion,
+    GradeItem,
+    ModuleDetail,
+    SessionInfo,
+    SopEvents,
+    SopForm,
+    SopSubmitResult,
+    SubmitResult,
+)
+from .sop import Sop
 
 INSTRUCTIONS = """\
 Tools for the user's own account in HSE SmartLMS (edu.hse.ru, Moodle).
@@ -39,6 +52,10 @@ Typical flow: list_courses, then get_course(course_id), then get_module(cmid, ty
 get_deadlines covers all courses at once; dates are in Europe/Moscow unless configured otherwise.
 cmid (course module id) comes from get_course or get_deadlines; it is the id= in /mod/<type>/view.php?id=.
 submit_assignment exists only when the server owner enabled writes; confirm with the user before calling it.
+sop_* tools cover the student evaluation of teaching (СОП, lms.hse.ru/rt), same HSE login. It is anonymous but
+mandatory and its results count in decisions about teachers: every rating and comment must come from the user.
+Never invent or "suggest by default" answers. sop_submit exists only when enabled; show the user the full list of
+answers and send only after they approve it.
 """
 
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
@@ -84,18 +101,25 @@ def _env_flag(name: str) -> bool:
 
 
 def build_server(
-    *, allow_submit: bool | None = None, download_dir: Path | None = None, lms: Lms | None = None
+    *,
+    allow_submit: bool | None = None,
+    allow_sop_submit: bool | None = None,
+    download_dir: Path | None = None,
+    lms: Lms | None = None,
 ) -> MCPServer:
     """Build the MCP server. The client is created lazily on the first tool call.
 
     Args:
         allow_submit: expose ``submit_assignment``; ``None`` reads ``HSE_LMS_ALLOW_SUBMIT``.
+        allow_sop_submit: expose ``sop_submit``; ``None`` reads ``HSE_LMS_ALLOW_SOP_SUBMIT``.
         download_dir: where ``download_file`` saves; ``None`` reads ``HSE_LMS_DOWNLOAD_DIR``.
         lms: a ready client (tests, embedding); by default one is built from the environment.
     """
     submit = _env_flag("HSE_LMS_ALLOW_SUBMIT") if allow_submit is None else allow_submit
     downloads = download_dir or Path(os.environ.get("HSE_LMS_DOWNLOAD_DIR", "~/Downloads/hse-lms")).expanduser()
+    sop_write = _env_flag("HSE_LMS_ALLOW_SOP_SUBMIT") if allow_sop_submit is None else allow_sop_submit
     state: dict[str, Lms] = {}
+    surveys: dict[str, Sop] = {}
     guard = threading.Lock()
 
     def client() -> Lms:
@@ -103,6 +127,13 @@ def build_server(
             if "lms" not in state:
                 state["lms"] = lms or Lms(cookie=os.environ.get("HSE_LMS_COOKIE"), allow_write=submit)
             return state["lms"]
+
+    def sop() -> Sop:
+        lms_client = client()
+        with guard:
+            if "sop" not in surveys:
+                surveys["sop"] = Sop(lms_client, allow_submit=sop_write)
+            return surveys["sop"]
 
     server = MCPServer(
         "hse-lms",
@@ -174,6 +205,37 @@ def build_server(
         """Download a course file into the server's download directory and return its path."""
         p = client().download(target, downloads)
         return DownloadResult(path=str(p), name=p.name, size=p.stat().st_size)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def sop_list_events() -> SopEvents:
+        """Rounds of the student evaluation of teaching (СОП) with status; open ones have an event_id."""
+        return sop().events()
+
+    @server.tool(annotations=READ)
+    @_explain
+    def sop_get_form(event_id: int) -> SopForm:
+        """Questions of an open СОП questionnaire: name, kind (choice | text), text, course/teacher context and
+        options. Opening it starts the site's 2-hour window to answer."""
+        return sop().form(event_id)
+
+    if sop_write:
+
+        @server.tool(annotations=SUBMIT)
+        @_explain
+        def sop_submit(
+            event_id: int,
+            answers: Annotated[
+                dict[str, str], Field(description="{question name: option value or label | comment text}")
+            ],
+            confirm: Annotated[bool, Field(description="True only after the user approved these exact answers")],
+            allow_partial: bool = False,
+        ) -> SopSubmitResult:
+            """Send the user's СОП questionnaire. It cannot be changed afterwards. Every answer must come from the
+            user; show them the complete list (question, answer) and call with confirm=true only after approval."""
+            if not confirm:
+                raise ValueError("not sent: show the answers to the user and pass confirm=true after they approve")
+            return sop().submit(event_id, answers, allow_partial=allow_partial)
 
     if submit:
 

@@ -17,6 +17,7 @@ from .client import Lms
 from .config import keyring_set, private_write
 from .errors import LmsError
 from .models import Deadline
+from .sop import Sop
 
 _HOW = {
     "session": "session is alive",
@@ -125,6 +126,48 @@ def _cmd_submit(lms: Lms, a: argparse.Namespace) -> str:
     return _dump(res) if a.json else f"submitted and verified: {', '.join(res.verified)}"
 
 
+def _cmd_sop(lms: Lms, a: argparse.Namespace) -> str:
+    sop = Sop(lms, allow_submit=a.sop_cmd == "submit")
+    if a.sop_cmd == "list":
+        listed = sop.events()
+        if a.json:
+            return _dump(listed)
+        lines = [f"programme: {listed.program or '?'}"]
+        lines += [
+            f"{e.period} | until {e.ends:%d.%m.%Y %H:%M} | {e.status}"
+            + (f" | event_id {e.event_id}" if e.event_id else "")
+            if e.ends
+            else f"{e.period} | {e.status}"
+            for e in listed.events
+        ]
+        return "\n".join(lines)
+    if a.sop_cmd == "form":
+        form = sop.form(a.event_id)
+        if a.json:
+            return _dump(form)
+        lines = [form.title, *form.notes]
+        for q in form.questions:
+            lines.append(f"\n[{q.name}] {' / '.join(q.context)}\n  {q.question}")
+            lines += [f"    {o.value} = {o.label}" for o in q.options]
+        return "\n".join(lines)
+    answers = json.loads(Path(a.answers).read_text())
+    if not isinstance(answers, dict):
+        raise TypeError("answers file must be a JSON object {question name: answer}")
+    answers = {str(k): str(v) for k, v in answers.items()}
+    if not a.yes:
+        form = sop.form(a.event_id)
+        texts = {q.name: q.question for q in form.questions}
+        for name, value in answers.items():
+            print(f"{(texts.get(name) or name)[:90]}: {value}")
+        if input("Send this questionnaire? It cannot be changed afterwards. [y/N] ").strip().lower() not in (
+            "y",
+            "yes",
+        ):
+            sys.exit("cancelled")
+    res = sop.submit(a.event_id, answers, allow_partial=a.partial)
+    return _dump(res) if a.json else f"sent: {res.message}; status now: {res.status_after}"
+
+
 _COMMANDS: dict[str, Callable[[Lms, argparse.Namespace], str]] = {
     "login": _cmd_login,
     "courses": _cmd_courses,
@@ -135,6 +178,7 @@ _COMMANDS: dict[str, Callable[[Lms, argparse.Namespace], str]] = {
     "forum": _cmd_forum,
     "download": _cmd_download,
     "submit": _cmd_submit,
+    "sop": _cmd_sop,
 }
 
 
@@ -173,6 +217,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("files", nargs="+", type=Path)
     p.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     p.add_argument("--replace", action="store_true", help="replace files already submitted")
+    p = sub.add_parser("sop", help="student evaluation of teaching (СОП) on lms.hse.ru")
+    sop = p.add_subparsers(dest="sop_cmd", required=True)
+    sop.add_parser("list", help="rounds and their status")
+    q = sop.add_parser("form", help="questions of an open questionnaire")
+    q.add_argument("event_id", type=int)
+    q = sop.add_parser("submit", help="send your answers (asks for confirmation)")
+    q.add_argument("event_id", type=int)
+    q.add_argument("answers", type=Path, help="JSON file {question name: option value or label | text}")
+    q.add_argument("--partial", action="store_true", help="allow unanswered choice questions")
+    q.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     sub.add_parser("mcp", help="run the MCP server (same as hse-lms-mcp)", add_help=False)
     return ap
 
@@ -193,7 +247,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     try:
         print(_COMMANDS[a.cmd](lms, a))
-    except (LmsError, ValueError) as e:
+    except (LmsError, ValueError, TypeError) as e:
         sys.exit(f"{type(e).__name__}: {e}")
     finally:
         lms.close()
