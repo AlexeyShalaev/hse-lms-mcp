@@ -201,6 +201,7 @@ def test__claims__own_username_system_and_extra() -> None:
 
     # Assert
     assert (bpm.number, bpm.state, bpm.active, bpm.system) == ("2514837", "Удалено", False, "bpm.hse.ru")
+    assert bpm.url == "https://bpm.hse.ru/Runtime/Runtime/Form/ARMY__f__RequestByStudentView/?RequestGUID=g"
     assert bpm.created is not None
     assert bpm.updated is None
     assert bpm.executor is None
