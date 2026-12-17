@@ -10,6 +10,7 @@ Creating requests is deliberately absent: they are official applications (schola
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any
 from urllib.parse import quote, urljoin, urlparse
@@ -40,12 +41,14 @@ STATUSES = ("OPEN_REQUESTS", "CLOSED_REQUESTS", "ALL_REQUESTS")
 
 
 def _when(d: Any) -> datetime | None:
-    if isinstance(d, dict) and d.get("iso8601"):
-        try:
-            return datetime.fromisoformat(str(d["iso8601"]).replace("Z", "+00:00"))
-        except ValueError:
-            return None
-    return None
+    """Jira dates: ``iso8601`` like ``2023-01-16T10:01:54+0300`` (Python 3.10 needs ``+03:00``)."""
+    if not isinstance(d, dict) or not d.get("iso8601"):
+        return None
+    raw = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", str(d["iso8601"]).replace("Z", "+00:00"))
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        return None
 
 
 def _flat(v: Any) -> str:
