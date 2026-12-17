@@ -20,6 +20,7 @@ nav = [
         { "Подключение к ИИ-клиентам" = "guide/clients.md" },
         { "Настройка" = "guide/configuration.md" },
         { "Свой сервер и сдача заданий" = "guide/advanced.md" },
+        { "Оценка преподавания (СОП)" = "guide/sop.md" },
     ] },
     { "API" = "reference/index.md" },
     { "Изменения" = "changelog.md" },

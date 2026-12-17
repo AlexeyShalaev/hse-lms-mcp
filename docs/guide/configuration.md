@@ -29,7 +29,7 @@ Lms(cookie="MoodleSession=...")  # или просто значение
 
 | Файл | Что в нём |
 |---|---|
-| `session.json` | куки edu.hse.ru и saml.hse.ru, права 600; переживает перезапуски |
+| `session.json` | куки edu.hse.ru, saml.hse.ru и lms.hse.ru, права 600; переживает перезапуски |
 | `credentials.json` | логин и пароль, если нет связки ключей |
 | `config.json` | только логин |
 
@@ -45,6 +45,7 @@ Lms(cookie="MoodleSession=...")  # или просто значение
 | `HSE_LMS_HOME` | каталог для сессии и `credentials.json` |
 | `HSE_LMS_DOWNLOAD_DIR` | куда MCP-инструмент `download_file` сохраняет файлы, по умолчанию `~/Downloads/hse-lms` |
 | `HSE_LMS_ALLOW_SUBMIT=1` | включить MCP-инструмент `submit_assignment` |
+| `HSE_LMS_ALLOW_SOP_SUBMIT=1` | включить MCP-инструмент `sop_submit` (отправка анкеты СОП) |
 | `HSE_LMS_MCP_TOKEN` | bearer-токен для HTTP-режима |
 | `HSE_LMS_MCP_TRANSPORT`, `HSE_LMS_MCP_HOST`, `HSE_LMS_MCP_PORT` | то же, что `--transport http`, `--host`, `--port` |
 | `PYTHON_KEYRING_BACKEND` | выбрать backend связки ключей, например `keyring.backends.null.Keyring` в контейнере |

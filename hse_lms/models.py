@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -122,3 +123,51 @@ class SubmitResult(BaseModel):
     uploaded: list[str]
     verified: list[str] = Field(description="Files downloaded back from the LMS with a matching SHA-256")
     status: SubmissionStatus
+
+
+# ------------------------------------------------- teaching evaluation (СОП, lms.hse.ru/rt)
+
+
+class SopEvent(BaseModel):
+    """One round of the student evaluation of teaching (СОП), usually one per module."""
+
+    number: int | None = None
+    period: str
+    starts: datetime | None = None
+    ends: datetime | None = None
+    status: str = Field(description="As shown, e.g. 'Анкета заполнена' or 'СОП завершен, анкета заполнена'")
+    event_id: int | None = Field(default=None, description="Set when the questionnaire can be filled now")
+    url: str | None = None
+
+
+class SopEvents(BaseModel):
+    program: str | None = Field(default=None, description="Study programme the account belongs to")
+    events: list[SopEvent] = Field(default_factory=list)
+
+
+class SopOption(BaseModel):
+    value: str
+    label: str
+
+
+class SopQuestion(BaseModel):
+    name: str = Field(description="Form field name; answers are keyed by it")
+    kind: Literal["choice", "text"]
+    question: str = ""
+    context: list[str] = Field(default_factory=list, description="Headings above the question: course, teacher")
+    options: list[SopOption] = Field(default_factory=list, description="Choice values with their labels")
+    required: bool = False
+
+
+class SopForm(BaseModel):
+    event_id: int
+    title: str = ""
+    notes: list[str] = Field(default_factory=list, description="Rules shown above the form (time limit, one tab)")
+    questions: list[SopQuestion] = Field(default_factory=list)
+
+
+class SopSubmitResult(BaseModel):
+    event_id: int
+    accepted: bool = Field(description="The site answered with its thank-you page")
+    message: str = ""
+    status_after: str | None = Field(default=None, description="Status of this round in the list after submitting")

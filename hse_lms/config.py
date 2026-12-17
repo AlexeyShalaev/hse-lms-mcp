@@ -22,7 +22,7 @@ import keyring
 import keyring.errors
 
 KEYRING_SERVICE = "hse-lms"
-COOKIE_HOSTS = frozenset({"edu.hse.ru", "saml.hse.ru"})
+COOKIE_HOSTS = frozenset({"edu.hse.ru", "saml.hse.ru", "lms.hse.ru", "lk.hse.ru"})
 
 
 def config_dir() -> Path:
@@ -142,7 +142,7 @@ def parse_cookie(cookie: str) -> dict[str, str]:
 
 
 class SessionStore:
-    """Cookie jar of edu.hse.ru and saml.hse.ru on disk (mode 600). ``path=None`` keeps it in memory only."""
+    """Cookie jar of the HSE sites on disk (mode 600). ``path=None`` keeps it in memory only."""
 
     def __init__(self, path: Path | None) -> None:
         self.path = path

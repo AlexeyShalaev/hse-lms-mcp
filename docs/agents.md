@@ -30,7 +30,8 @@ sound plausible.
 calendar deadlines across all courses, activity details (assignment status and
 feedback, page text, url targets, quiz info, folder files), the user's grade report,
 forum posts, file downloads. It can submit files to an assignment when writes are
-explicitly enabled. It ships as a Python SDK, a CLI and an MCP server (stdio or
+explicitly enabled. `Sop` covers the student evaluation of teaching (СОП) at
+`https://lms.hse.ru/rt` with the same SSO session. It ships as a Python SDK, a CLI and an MCP server (stdio or
 streamable HTTP with a bearer token).
 
 **It does not** work with other Moodle sites, other universities or other people's
@@ -115,6 +116,24 @@ MCP tools (server `hse-lms-mcp`): `whoami`, `list_courses`, `get_course`,
 `HSE_LMS_ALLOW_SUBMIT=1` or `--allow-submit`, `submit_assignment(cmid, file_paths?, files?, replace?)`
 where `files` items are `{name, content_base64}`.
 
+### Teaching evaluation (`Sop`)
+
+`Sop(lms=None, *, allow_submit=False, **lms_kwargs)` reuses the `Lms` Keycloak session through
+lk.hse.ru (no extra login).
+
+| Method | Arguments | Returns |
+|---|---|---|
+| `login` | | `session`, `sso` or `password` |
+| `events` | | `SopEvents(program, events: list[SopEvent])`; `event_id` is set only for an open round |
+| `form` | `event_id: int` | `SopForm(questions: list[SopQuestion])`; `name`, `kind` (`choice`/`text`), `question`, `context`, `options` |
+| `submit` | `event_id: int, answers: dict[str, str], *, allow_partial=False` | `SopSubmitResult(accepted, message, status_after)`; needs `allow_submit=True` |
+
+Answers are keyed by `SopQuestion.name`; a choice answer may be an option value or its
+label. Missing choice answers raise `ValueError` unless `allow_partial=True`. Never
+invent ratings or comments: the survey is mandatory and counts in decisions about
+teachers. MCP: `sop_list_events`, `sop_get_form`, and `sop_submit(event_id, answers,
+confirm, allow_partial?)` only with `HSE_LMS_ALLOW_SOP_SUBMIT=1`; `confirm` must be true.
+
 ## Rules that hold or break the code
 
 1. One account per `Lms` and per MCP server process. Do not build a shared service that
@@ -190,6 +209,7 @@ files, no files to submit.
 | [Quick start](guide/quickstart.md) | first install, login, CLI and MCP connection |
 | [Client setup](guide/clients.md) | MCP config for Claude Code, Claude Desktop, Codex, OpenCode, oh-my-pi, Cursor, VS Code, Zed, Gemini CLI |
 | [Configuration](guide/configuration.md) | credentials order, environment variables, files on disk |
+| [Teaching evaluation](guide/sop.md) | СОП on lms.hse.ru: login chain, CLI, SDK, MCP tools |
 | [Advanced](guide/advanced.md) | running the MCP server on your own host, submissions, the login chain |
 | [API reference](reference/index.md) | an exact signature or docstring — HTML only |
 | [Changelog](changelog.md) | what changed between versions |
