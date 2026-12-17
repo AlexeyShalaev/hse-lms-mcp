@@ -171,3 +171,61 @@ class SopSubmitResult(BaseModel):
     accepted: bool = Field(description="The site answered with its thank-you page")
     message: str = ""
     status_after: str | None = Field(default=None, description="Status of this round in the list after submitting")
+
+
+# ------------------------------------------------------- service desk (pmo.hse.ru, Jira Service Management)
+
+
+class SdRequest(BaseModel):
+    """One of the user's requests (обращения) in the HSE service desk."""
+
+    key: str = Field(description="Issue key, e.g. ITSUPP-123")
+    summary: str = ""
+    status: str | None = None
+    status_date: datetime | None = None
+    created: datetime | None = None
+    service_desk_id: str | None = None
+    request_type_id: str | None = None
+    url: str | None = None
+    fields: dict[str, str] = Field(default_factory=dict, description="Filled form fields by label")
+
+
+class SdComment(BaseModel):
+    author: str | None = None
+    created: datetime | None = None
+    public: bool = True
+    body: str = ""
+
+
+class SdRequestDetail(SdRequest):
+    comments: list[SdComment] = Field(default_factory=list)
+
+
+class ServiceDeskInfo(BaseModel):
+    id: str = Field(description="Service desk id, also the portal id in /servicedesk/customer/portal/<id>")
+    name: str
+    key: str | None = None
+    url: str | None = None
+
+
+class SdRequestType(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    help_text: str = ""
+    service_desk_id: str | None = None
+    group_ids: list[str] = Field(default_factory=list)
+
+
+class SdFieldOption(BaseModel):
+    value: str
+    label: str
+
+
+class SdField(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    required: bool = False
+    options: list[SdFieldOption] = Field(default_factory=list)
+    type: str | None = Field(default=None, description="Jira schema type: string, option, array, ...")

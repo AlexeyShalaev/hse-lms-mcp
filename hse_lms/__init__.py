@@ -21,7 +21,14 @@ from .models import (
     Module,
     ModuleDetail,
     Post,
+    SdComment,
+    SdField,
+    SdFieldOption,
+    SdRequest,
+    SdRequestDetail,
+    SdRequestType,
     Section,
+    ServiceDeskInfo,
     SessionInfo,
     SopEvent,
     SopEvents,
@@ -32,6 +39,7 @@ from .models import (
     SubmissionStatus,
     SubmitResult,
 )
+from .servicedesk import ServiceDesk
 from .sop import Sop
 
 __all__ = [
@@ -50,7 +58,15 @@ __all__ = [
     "Module",
     "ModuleDetail",
     "Post",
+    "SdComment",
+    "SdField",
+    "SdFieldOption",
+    "SdRequest",
+    "SdRequestDetail",
+    "SdRequestType",
     "Section",
+    "ServiceDesk",
+    "ServiceDeskInfo",
     "SessionExpiredError",
     "SessionInfo",
     "Sop",

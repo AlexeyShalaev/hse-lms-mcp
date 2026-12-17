@@ -17,6 +17,7 @@ from .client import Lms
 from .config import keyring_set, private_write
 from .errors import LmsError
 from .models import Deadline
+from .servicedesk import ServiceDesk
 from .sop import Sop
 
 _HOW = {
@@ -168,6 +169,27 @@ def _cmd_sop(lms: Lms, a: argparse.Namespace) -> str:
     return _dump(res) if a.json else f"sent: {res.message}; status now: {res.status_after}"
 
 
+def _cmd_desk(lms: Lms, a: argparse.Namespace) -> str:
+    desk = ServiceDesk(lms)
+    if a.desk_cmd == "requests":
+        reqs = desk.requests(status=a.status, search=a.search, limit=a.limit)
+        if a.json:
+            return _dump(reqs)
+        return "\n".join(
+            f"{r.key:<16} {f'{r.created:%d.%m.%Y}' if r.created else '':<10} {r.status or '-':<14} {r.summary}"
+            for r in reqs
+        )
+    if a.desk_cmd == "request":
+        return _dump(desk.request(a.key))
+    if a.desk_cmd == "desks":
+        found = desk.desks()
+        return _dump(found) if a.json else "\n".join(f"{d.id:>5}  {d.name}" for d in found)
+    if a.desk_cmd == "types":
+        kinds = desk.request_types(a.service_desk_id, a.search)
+        return _dump(kinds) if a.json else "\n".join(f"{t.id:>6}  {t.name}" for t in kinds)
+    return _dump(desk.request_type_fields(a.service_desk_id, a.request_type_id))
+
+
 _COMMANDS: dict[str, Callable[[Lms, argparse.Namespace], str]] = {
     "login": _cmd_login,
     "courses": _cmd_courses,
@@ -179,6 +201,7 @@ _COMMANDS: dict[str, Callable[[Lms, argparse.Namespace], str]] = {
     "download": _cmd_download,
     "submit": _cmd_submit,
     "sop": _cmd_sop,
+    "desk": _cmd_desk,
 }
 
 
@@ -227,6 +250,21 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("answers", type=Path, help="JSON file {question name: option value or label | text}")
     q.add_argument("--partial", action="store_true", help="allow unanswered choice questions")
     q.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    p = sub.add_parser("desk", help="your requests on the HSE service desk (pmo.hse.ru), read-only")
+    desk = p.add_subparsers(dest="desk_cmd", required=True)
+    q = desk.add_parser("requests", help="your requests")
+    q.add_argument("--status", default="ALL_REQUESTS", help="OPEN_REQUESTS|CLOSED_REQUESTS|ALL_REQUESTS")
+    q.add_argument("--search", help="text in the summary")
+    q.add_argument("--limit", type=int, default=100)
+    q = desk.add_parser("request", help="one request with comments")
+    q.add_argument("key", help="e.g. ITSUPP-123")
+    desk.add_parser("desks", help="service desks (portals)")
+    q = desk.add_parser("types", help="request types of a service desk")
+    q.add_argument("service_desk_id", type=int)
+    q.add_argument("--search")
+    q = desk.add_parser("fields", help="fields of a request form")
+    q.add_argument("service_desk_id", type=int)
+    q.add_argument("request_type_id", type=int)
     sub.add_parser("mcp", help="run the MCP server (same as hse-lms-mcp)", add_help=False)
     return ap
 
