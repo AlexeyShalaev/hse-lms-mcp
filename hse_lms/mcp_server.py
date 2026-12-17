@@ -62,7 +62,7 @@ from .servicedesk import ServiceDesk
 from .sop import Sop
 
 INSTRUCTIONS = """\
-Tools for the user's own account in HSE SmartLMS (edu.hse.ru, Moodle).
+Tools for the user's own account in HSE systems; most are SmartLMS (edu.hse.ru, Moodle).
 Typical flow: list_courses, then get_course(course_id), then get_module(cmid, type) for one activity.
 get_deadlines covers all courses at once; dates are in Europe/Moscow unless configured otherwise.
 cmid (course module id) comes from get_course or get_deadlines; it is the id= in /mod/<type>/view.php?id=.
@@ -407,7 +407,7 @@ class BearerAuth:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="hse-lms-mcp", description="MCP server for HSE SmartLMS (edu.hse.ru)")
+    ap = argparse.ArgumentParser(prog="hse-lms-mcp", description="MCP server for HSE study systems (SmartLMS and more)")
     ap.add_argument("--transport", choices=["stdio", "http"], default=os.environ.get("HSE_LMS_MCP_TRANSPORT", "stdio"))
     ap.add_argument("--host", default=os.environ.get("HSE_LMS_MCP_HOST", "127.0.0.1"))
     ap.add_argument("--port", type=int, default=int(os.environ.get("HSE_LMS_MCP_PORT", "8000")))

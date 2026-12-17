@@ -61,6 +61,9 @@ edu.hse.ru/auth/oidckc/
 - Сессия Moodle умирает примерно через 8 часов простоя, SSO-сессия Keycloak живёт дольше. Пока она жива, новая
   `MoodleSession` выдаётся без пароля.
 - Клиент идёт только по https на edu.hse.ru и saml.hse.ru. Любой другой редирект даёт `UnsafeRedirectError`.
+  У `Sop`, `ServiceDesk` и `Lk` свои списки: lms.hse.ru и lk.hse.ru, pmo.hse.ru, lk.hse.ru, плюс saml.hse.ru.
+- Та же SSO-сессия Keycloak открывает lk.hse.ru и lms.hse.ru (client `elk`) и pmo.hse.ru (client `jira-pmo-openid`),
+  поэтому `Sop`, `ServiceDesk` и `Lk` переиспользуют клиент `Lms` и его `session.json`.
 - Если Keycloak покажет второй фактор, капчу или незнакомую страницу, будет `LoginError` с названием страницы.
 
 ## Тесты своего кода

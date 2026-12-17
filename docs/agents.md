@@ -32,7 +32,8 @@ feedback, page text, url targets, quiz info, folder files), the user's grade rep
 forum posts, file downloads. It can submit files to an assignment when writes are
 explicitly enabled. `Sop` covers the student evaluation of teaching (СОП) at
 `https://lms.hse.ru/rt` with the same SSO session, and `ServiceDesk` reads the user's requests on the HSE
-service desk `https://pmo.hse.ru` (Jira Service Management) read-only. It ships as a Python SDK, a CLI and an MCP server (stdio or
+service desk `https://pmo.hse.ru` (Jira Service Management) read-only, and `Lk` reads the personal cabinet
+`https://lk.hse.ru` (timetable, programmes, scholarships, notifications, the unified list of requests) read-only. It ships as a Python SDK, a CLI and an MCP server (stdio or
 streamable HTTP with a bearer token).
 
 **It does not** work with other Moodle sites, other universities or other people's
@@ -152,6 +153,29 @@ session and reads Atlassian's `/rest/servicedeskapi`. No create methods.
 MCP tools: `servicedesk_list_requests`, `servicedesk_get_request`, `servicedesk_list_desks`,
 `servicedesk_list_request_types`, `servicedesk_get_request_type_fields`, all read-only.
 
+### Personal cabinet (`Lk`)
+
+`Lk(lms=None, *, token=None, token_file=True, **lms_kwargs)` gets a Keycloak access token (JWT, about 24 h,
+client `elk`) through the same SSO session and sends it as `Authorization: Bearer` to `lk.hse.ru/api/*`. The
+token is kept in `lk.json` next to `session.json` (mode 600) while valid; a 401 triggers one new SSO round.
+
+| Method | Arguments | Returns |
+|---|---|---|
+| `login` | | `sso` or `password` |
+| `profile` | | `LkProfile(name, email, roles, target_groups, programs)`; no phones, birth date or documents |
+| `programs` | | `list[LkProgram(program, course, group, study_level, status, credits, gpa, rating, place)]` |
+| `schedule` | `start: date \| None = None, days=7` (at most 62) | `list[LkLesson(day, begin, end, name, kind, room, building, lecturer, links)]` |
+| `grants` | | `list[LkGrant(name, order, expires)]` |
+| `notifications` | `unread_only=False, limit=20` | `LkNotifications(total, unread, items)` |
+| `news` | `limit=15` | `list[LkNews(title, url, day)]` |
+| `claims`, `tasks` | `limit=100` | `list[LkClaim(number, title, service, state, active, created, updated, system, url, extra)]` |
+| `sections` | `include_dpo=False` | `list[LkSection(id, name, url, widgets)]` |
+| `get` | `path, params=None` | raw JSON of `GET lk.hse.ru/api/<path>` |
+
+Never wrap `get-disease`, `get-profile` or the login history; `claims`/`tasks` always use the token's own e-mail.
+MCP tools: `lk_get_profile`, `lk_get_schedule`, `lk_list_grants`, `lk_list_notifications`, `lk_list_news`,
+`lk_list_claims`, `lk_list_tasks`, `lk_list_sections`, all read-only.
+
 ## Rules that hold or break the code
 
 1. One account per `Lms` and per MCP server process. Do not build a shared service that
@@ -212,7 +236,7 @@ All inherit from `hse_lms.LmsError`.
 |---|---|---|
 | `SessionExpiredError` | session dead and no way to log in (no credentials, or `allow_password=False`) | pass a fresh cookie or credentials |
 | `LoginError` | password rejected, second factor or captcha, unknown login page | stop and tell the user; do not retry |
-| `UnsafeRedirectError` | a URL or redirect left edu.hse.ru / saml.hse.ru | do not follow it; report |
+| `UnsafeRedirectError` | a URL or redirect left the hosts allowed for that client (edu.hse.ru / saml.hse.ru for `Lms`) | do not follow it; report |
 | `MethodNotAvailableError` | the AJAX method is not exposed to browser sessions | use another method or an HTML page |
 | `WriteNotAllowedError` | write called on a read-only client | create the client with `allow_write=True` |
 | `SubmissionError` | Moodle refused the upload or form, or verification failed | show the message to the user |
@@ -228,6 +252,7 @@ files, no files to submit.
 | [Client setup](guide/clients.md) | MCP config for Claude Code, Claude Desktop, Codex, OpenCode, oh-my-pi, Cursor, VS Code, Zed, Gemini CLI |
 | [Configuration](guide/configuration.md) | credentials order, environment variables, files on disk |
 | [Service desk](guide/servicedesk.md) | requests on pmo.hse.ru: CLI, SDK, MCP tools |
+| [Personal cabinet](guide/lk.md) | timetable, scholarships, notifications, requests on lk.hse.ru |
 | [Teaching evaluation](guide/sop.md) | СОП on lms.hse.ru: login chain, CLI, SDK, MCP tools |
 | [Advanced](guide/advanced.md) | running the MCP server on your own host, submissions, the login chain |
 | [API reference](reference/index.md) | an exact signature or docstring — HTML only |

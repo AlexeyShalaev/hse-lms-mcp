@@ -243,7 +243,7 @@ _COMMANDS: dict[str, Callable[[Lms, argparse.Namespace], str]] = {
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="hse-lms", description="HSE SmartLMS (edu.hse.ru) from the terminal")
+    ap = argparse.ArgumentParser(prog="hse-lms", description="HSE SmartLMS and other HSE systems from the terminal")
     ap.add_argument(
         "--cookie", default=os.environ.get("HSE_LMS_COOKIE"), help="MoodleSession cookie (or HSE_LMS_COOKIE)"
     )
