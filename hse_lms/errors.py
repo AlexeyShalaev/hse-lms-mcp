@@ -14,7 +14,8 @@ class LoginError(LmsError):
 
 
 class UnsafeRedirectError(LmsError):
-    """A URL or redirect left the allowed hosts (edu.hse.ru, saml.hse.ru), switched to http or to another port."""
+    """A URL or redirect left the hosts allowed for that site (e.g. edu.hse.ru and saml.hse.ru for `Lms`),
+    switched to http or to another port."""
 
 
 class MethodNotAvailableError(LmsError):

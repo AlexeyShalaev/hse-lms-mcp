@@ -1,4 +1,5 @@
-"""Unofficial SDK, CLI and MCP server for HSE SmartLMS (edu.hse.ru): courses, deadlines, grades, files, submissions."""
+"""Unofficial SDK, CLI and MCP server for HSE SmartLMS (edu.hse.ru): courses, deadlines, grades, files, submissions;
+plus the personal cabinet (lk.hse.ru), teaching evaluation (lms.hse.ru/rt) and service desk requests (pmo.hse.ru)."""
 
 from .__version__ import __version__
 from .client import BASE_URL, FileInput, Lms
@@ -11,6 +12,7 @@ from .errors import (
     UnsafeRedirectError,
     WriteNotAllowedError,
 )
+from .lk import Lk
 from .models import (
     Course,
     CourseContents,
@@ -18,6 +20,15 @@ from .models import (
     Discussion,
     FileRef,
     GradeItem,
+    LkClaim,
+    LkGrant,
+    LkLesson,
+    LkNews,
+    LkNotification,
+    LkNotifications,
+    LkProfile,
+    LkProgram,
+    LkSection,
     Module,
     ModuleDetail,
     Post,
@@ -51,6 +62,16 @@ __all__ = [
     "FileInput",
     "FileRef",
     "GradeItem",
+    "Lk",
+    "LkClaim",
+    "LkGrant",
+    "LkLesson",
+    "LkNews",
+    "LkNotification",
+    "LkNotifications",
+    "LkProfile",
+    "LkProgram",
+    "LkSection",
     "Lms",
     "LmsError",
     "LoginError",

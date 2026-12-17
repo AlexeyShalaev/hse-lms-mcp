@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -229,3 +229,102 @@ class SdField(BaseModel):
     required: bool = False
     options: list[SdFieldOption] = Field(default_factory=list)
     type: str | None = Field(default=None, description="Jira schema type: string, option, array, ...")
+
+
+# ---------------------------------------------------------------- personal cabinet (lk.hse.ru, "SmartPoint")
+
+
+class LkProgram(BaseModel):
+    """One study programme of the user (current and past)."""
+
+    program: str = ""
+    course: int | None = Field(default=None, description="Year of study")
+    group: str | None = None
+    faculty: str | None = None
+    study_form: str | None = None
+    study_level: str | None = Field(default=None, description="Бакалавриат, Магистратура, ...")
+    status: str | None = Field(default=None, description="Активен, Выпуск, ...")
+    credits: str | None = None
+    gpa: str | None = None
+    rating: str | None = None
+    percentile: str | None = None
+    place: str | None = Field(default=None, description="Place in the programme rating, e.g. 12 / 80")
+    campus: str | None = None
+
+
+class LkProfile(BaseModel):
+    """Who is logged in. Only harmless fields: no phones, birth date, documents or health data."""
+
+    name: str = ""
+    email: str | None = None
+    roles: list[str] = Field(default_factory=list)
+    target_groups: list[str] = Field(default_factory=list)
+    programs: list[LkProgram] = Field(default_factory=list)
+
+
+class LkLesson(BaseModel):
+    day: date
+    begin: str = Field(description="HH:MM, Moscow time")
+    end: str
+    name: str
+    kind: str | None = Field(default=None, description="Лекция, Семинар, ...")
+    room: str | None = None
+    building: str | None = None
+    lecturer: str | None = None
+    stream: str | None = Field(default=None, description="Timetable the lesson comes from, e.g. СПИ 1 курс")
+    links: list[str] = Field(default_factory=list, description="Online class links, 'description: url'")
+
+
+class LkGrant(BaseModel):
+    name: str
+    order: str | None = Field(default=None, description="The order that granted it")
+    expires: date | None = None
+
+
+class LkNotification(BaseModel):
+    id: int
+    title: str = ""
+    text: str = Field(default="", description="Plain text")
+    links: list[str] = Field(default_factory=list)
+    important: bool = False
+    read: bool = False
+    day: date | None = None
+
+
+class LkNotifications(BaseModel):
+    total: int = Field(description="All notifications matching the filter")
+    unread: int | None = None
+    items: list[LkNotification] = Field(default_factory=list)
+
+
+class LkNews(BaseModel):
+    title: str
+    url: str | None = None
+    day: date | None = None
+
+
+class LkClaim(BaseModel):
+    """A request (заявка) from the unified list: pmo.hse.ru, bpm.hse.ru and Camunda in one place."""
+
+    number: str
+    title: str = ""
+    service: str | None = None
+    state: str | None = None
+    active: bool | None = None
+    created: datetime | None = None
+    updated: datetime | None = None
+    executor: str | None = None
+    system: str | None = Field(default=None, description="Host the request lives on, e.g. pmo.hse.ru, bpm.hse.ru")
+    url: str | None = None
+    extra: dict[str, str] = Field(default_factory=dict, description="Other non-empty fields as text")
+
+
+class LkSection(BaseModel):
+    """A page of the personal cabinet the account can open."""
+
+    id: int
+    name: str
+    url: str | None = None
+    signature: str | None = None
+    in_menu: bool = False
+    widgets: list[str] = Field(default_factory=list)
