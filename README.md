@@ -1,8 +1,8 @@
 # hse-lms-mcp
 
 Неофициальный SDK, CLI и MCP-сервер для учебных систем ВШЭ. Курсы, дедлайны, оценки, задания, форумы и файлы
-из SmartLMS (edu.hse.ru), а также расписание и заявки из личного кабинета, оценка преподавания (СОП) и обращения
-в сервис-деск в коде, в терминале или у ИИ-агента: Claude, Cursor и любой MCP-клиент. Вход один, через единый вход ВШЭ.
+из SmartLMS (edu.hse.ru), а также расписание и заявки из личного кабинета, оценка преподавания (СОП), обращения
+в сервис-деск и выбор курсов в коде, в терминале или у ИИ-агента: Claude, Cursor и любой MCP-клиент. Вход один, через единый вход ВШЭ.
 
 [![PyPI](https://img.shields.io/pypi/v/hse-lms-mcp?color=blue)](https://pypi.org/project/hse-lms-mcp/)
 [![Python](https://img.shields.io/pypi/pyversions/hse-lms-mcp)](https://pypi.org/project/hse-lms-mcp/)
@@ -20,8 +20,8 @@
 > разрешению), и ошибки, которые модели делают с этим API.
 
 Проект не связан с НИУ ВШЭ. Работает только с вашим собственным аккаунтом и ходит на сайты как браузер:
-не чаще запроса в 0,7 с и только по https на edu.hse.ru, lk.hse.ru, lms.hse.ru, pmo.hse.ru
-и единый вход saml.hse.ru.
+не чаще запроса в 0,7 с и только по https на edu.hse.ru, lk.hse.ru, lms.hse.ru, pmo.hse.ru,
+courseselect.hse.ru и единый вход saml.hse.ru.
 
 ---
 
@@ -74,6 +74,7 @@ claude mcp add hse-lms -- uvx hse-lms-mcp
 | Оценка преподавания (СОП): раунды, вопросы, отправка (выключена по умолчанию) | `Sop().events()`, `form()`, `submit()` | `sop list\|form\|submit` | `sop_*` |
 | Обращения в сервис-деск pmo.hse.ru: статусы, ответы, формы заявок | `ServiceDesk().requests()` и др. | `desk …` | `servicedesk_*` |
 | Личный кабинет lk.hse.ru: расписание, программы, стипендии, уведомления, все заявки | `Lk().schedule()` и др. | `lk …` | `lk_*` |
+| Курсы по выбору: статусы заявок, план, расписание | `Electives().courses()` и др. | `electives …` | `electives_*` |
 
 **Вход** двумя способами, их можно сочетать:
 
@@ -118,6 +119,7 @@ with Lms() as lms:  # или Lms(cookie="..."), Lms(username="...", password="..
 - [Оценка преподавания (СОП)](https://alexeyshalaev.github.io/hse-lms-mcp/guide/sop/): lms.hse.ru/rt
 - [Обращения в сервис-деск](https://alexeyshalaev.github.io/hse-lms-mcp/guide/servicedesk/): pmo.hse.ru, только чтение
 - [Личный кабинет](https://alexeyshalaev.github.io/hse-lms-mcp/guide/lk/): lk.hse.ru, только чтение
+- [Курсы по выбору](https://alexeyshalaev.github.io/hse-lms-mcp/guide/electives/): courseselect.hse.ru, только чтение
 - [API](https://alexeyshalaev.github.io/hse-lms-mcp/reference/)
 
 ## Разработка

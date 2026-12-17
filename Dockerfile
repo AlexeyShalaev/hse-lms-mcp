@@ -1,7 +1,7 @@
 FROM python:3.13-slim
 
 LABEL org.opencontainers.image.source="https://github.com/AlexeyShalaev/hse-lms-mcp" \
-      org.opencontainers.image.description="MCP server for HSE study systems: SmartLMS, personal cabinet, teaching evaluation, service desk" \
+      org.opencontainers.image.description="MCP server for HSE study systems: SmartLMS, personal cabinet, teaching evaluation, service desk, course selection" \
       org.opencontainers.image.licenses="Apache-2.0"
 
 WORKDIR /app

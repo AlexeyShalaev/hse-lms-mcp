@@ -5,7 +5,9 @@ Remote (HTTP):   ``HSE_LMS_MCP_TOKEN=... hse-lms-mcp --transport http --host 0.0
 
 Configuration comes from the environment: ``HSE_LMS_COOKIE``, ``HSE_LMS_USERNAME``, ``HSE_LMS_PASSWORD``
 (or ``HSE_LMS_PASSWORD_FILE``), ``HSE_LMS_HOME``, ``HSE_LMS_DOWNLOAD_DIR``, ``HSE_LMS_ALLOW_SUBMIT=1``,
-``HSE_LMS_MCP_TOKEN``, ``HSE_LMS_ALLOW_SOP_SUBMIT=1`` (filling the teaching evaluation).
+``HSE_LMS_MCP_TOKEN``, ``HSE_LMS_ALLOW_SOP_SUBMIT=1`` (filling the teaching evaluation);
+for course selection ``HSE_LMS_ELECTIVES_TOKEN``, ``HSE_LMS_ELECTIVES_HOST``,
+``HSE_LMS_ELECTIVES_OP`` (or a token saved with ``hse-lms electives token``).
 """
 
 from __future__ import annotations
@@ -31,13 +33,18 @@ from pydantic import BaseModel, Field
 
 from .__version__ import __version__
 from .client import FileInput, Lms
+from .electives import Electives
 from .errors import LmsError
 from .lk import Lk
 from .models import (
+    CampaignInfo,
     Course,
     CourseContents,
+    CourseSchedule,
     Deadline,
     Discussion,
+    ElectiveCourses,
+    ElectivesUser,
     GradeItem,
     LkClaim,
     LkGrant,
@@ -51,11 +58,13 @@ from .models import (
     SdRequest,
     SdRequestDetail,
     SdRequestType,
+    SelectionOp,
     ServiceDeskInfo,
     SessionInfo,
     SopEvents,
     SopForm,
     SopSubmitResult,
+    StudyPlan,
     SubmitResult,
 )
 from .servicedesk import ServiceDesk
@@ -77,6 +86,10 @@ applications (scholarship, dormitory, documents) help the user prepare the answe
 lk_* tools read the personal cabinet lk.hse.ru, same HSE login: timetable (lk_get_schedule), study programmes,
 scholarships, notifications, news, and lk_list_claims, the one list of the user's requests across HSE back offices
 (pmo.hse.ru, bpm.hse.ru, Camunda). Read-only: they never file, cancel or change anything.
+electives_* tools read course selection (courseselect.hse.ru / SmartWay): offered courses with request statuses,
+the study plan, request history and class schedules. They need a separate short-lived token; if a call says it
+is missing or expired, ask the user to copy the `token` cookie and run `hse-lms electives token`.
+They never file or withdraw requests. op_id is needed only when electives_list_operations returns several.
 """
 
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
@@ -127,6 +140,7 @@ def build_server(
     allow_sop_submit: bool | None = None,
     download_dir: Path | None = None,
     lms: Lms | None = None,
+    electives: Electives | None = None,
 ) -> MCPServer:
     """Build the MCP server. The client is created lazily on the first tool call.
 
@@ -135,6 +149,7 @@ def build_server(
         allow_sop_submit: expose ``sop_submit``; ``None`` reads ``HSE_LMS_ALLOW_SOP_SUBMIT``.
         download_dir: where ``download_file`` saves; ``None`` reads ``HSE_LMS_DOWNLOAD_DIR``.
         lms: a ready client (tests, embedding); by default one is built from the environment.
+        electives: a ready course selection client; by default one is built from the environment.
     """
     submit = _env_flag("HSE_LMS_ALLOW_SUBMIT") if allow_submit is None else allow_submit
     downloads = download_dir or Path(os.environ.get("HSE_LMS_DOWNLOAD_DIR", "~/Downloads/hse-lms")).expanduser()
@@ -143,6 +158,7 @@ def build_server(
     surveys: dict[str, Sop] = {}
     desks: dict[str, ServiceDesk] = {}
     cabinets: dict[str, Lk] = {}
+    picks: dict[str, Electives] = {}
     guard = threading.Lock()
 
     def client() -> Lms:
@@ -171,6 +187,12 @@ def build_server(
             if "lk" not in cabinets:
                 cabinets["lk"] = Lk(lms_client)
             return cabinets["lk"]
+
+    def choice() -> Electives:
+        with guard:
+            if "electives" not in picks:
+                picks["electives"] = electives or Electives()
+            return picks["electives"]
 
     server = MCPServer(
         "hse-lms",
@@ -361,6 +383,71 @@ def build_server(
             if not confirm:
                 raise ValueError("not sent: show the answers to the user and pass confirm=true after they approve")
             return sop().submit(event_id, answers, allow_partial=allow_partial)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def electives_whoami() -> ElectivesUser:
+        """Check the course selection token and return whose it is."""
+        return choice().user()
+
+    @server.tool(annotations=READ)
+    @_explain
+    def electives_list_operations() -> list[SelectionOp]:
+        """Selection operations: one per programme and year the student chooses courses for."""
+        return choice().operations()
+
+    @server.tool(annotations=READ)
+    @_explain
+    def electives_get_campaign(
+        op_id: Annotated[
+            str | None, Field(description="Selection operation id; only when the student has several")
+        ] = None,
+    ) -> CampaignInfo:
+        """Current stage and wave of the course selection campaign."""
+        return choice().campaign(op_id)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def electives_list_courses(
+        op_id: Annotated[
+            str | None, Field(description="Selection operation id; only when the student has several")
+        ] = None,
+    ) -> ElectiveCourses:
+        """Courses on offer with the student's request status (e.g. 'Включена в ИУП'), credits, modules, groups."""
+        return choice().courses(op_id)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def electives_get_study_plan(
+        op_id: Annotated[
+            str | None, Field(description="Selection operation id; only when the student has several")
+        ] = None,
+    ) -> StudyPlan:
+        """The student's curriculum as a tree of sections with credits."""
+        return choice().study_plan(op_id)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def electives_get_request_history(
+        op_id: Annotated[
+            str | None, Field(description="Selection operation id; only when the student has several")
+        ] = None,
+    ) -> list[dict[str, Any]]:
+        """Status changes of the student's course and study group requests in the current campaign."""
+        return choice().request_history(op_id)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def electives_get_schedule(
+        proposal_id: Annotated[
+            str | None, Field(description="Course id from electives_list_courses; omit for all requested courses")
+        ] = None,
+        op_id: Annotated[
+            str | None, Field(description="Selection operation id; only when the student has several")
+        ] = None,
+    ) -> list[CourseSchedule]:
+        """Class schedule of one course, or of every course with a request status."""
+        return choice().schedule(proposal_id, op_id)
 
     if submit:
 

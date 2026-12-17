@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -328,3 +328,92 @@ class LkSection(BaseModel):
     signature: str | None = None
     in_menu: bool = False
     widgets: list[str] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------- electives (courseselect.hse.ru)
+
+
+class ElectivesUser(BaseModel):
+    id: int | None = None
+    student_id: str | None = Field(default=None, description="employee_id: the uuid the API calls v_id")
+    fio: str | None = None
+    email: str | None = None
+    campus: int | None = None
+    role: int | None = None
+
+
+class SelectionOp(BaseModel):
+    """One "selection operation": a programme and year the student picks courses for."""
+
+    id: str
+    name: str
+    campaign: int | None = Field(default=None, description="'campany' in the API")
+    vschb: bool | None = None
+    wave2_alt: bool | None = None
+
+
+class CampaignInfo(BaseModel):
+    op_id: str
+    stage: int | None = None
+    wave: int | None = None
+    campaign: int | None = Field(default=None, description="'campany' in the API")
+    ed_year: int | None = None
+    tr_level: int | None = None
+    exch: int | None = None
+    wave2_alt: bool | None = None
+
+
+class ElectiveGroup(BaseModel):
+    id: str
+    status: str | None = Field(default=None, description="Schedule status of this study group, if any")
+
+
+class ElectiveCourse(BaseModel):
+    id: str = Field(description="Proposal id; pass it to the schedule call")
+    name: str | None = None
+    credits: float | None = None
+    status: str | None = Field(default=None, description="enroll_status_name, e.g. 'Включена в ИУП'")
+    status_id: int | None = None
+    wave: int | None = None
+    mandatory: bool | None = None
+    tab: str | None = None
+    faculty: str | None = None
+    department: str | None = None
+    lang: str | None = None
+    modules: str | None = None
+    groups: list[ElectiveGroup] = Field(default_factory=list)
+    extra: dict[str, Any] = Field(default_factory=dict, description="Other fields exactly as the API returned them")
+
+
+class ElectiveCourses(BaseModel):
+    op_id: str
+    stage: int | None = None
+    wave: int | None = None
+    credits_required: Any = None
+    current_learn_period: Any = None
+    courses: list[ElectiveCourse] = Field(default_factory=list)
+
+
+class PlanSection(BaseModel):
+    id: int | str
+    parent_id: int | str | None = None
+    name: str | None = None
+    level: int | None = None
+    credits: float | None = None
+    capacity_from: Any = None
+    capacity_to: Any = None
+
+
+class StudyPlan(BaseModel):
+    op_id: str
+    stage: int | None = None
+    wave: int | None = None
+    base: Any = None
+    sections: list[PlanSection] = Field(default_factory=list)
+
+
+class CourseSchedule(BaseModel):
+    course_id: str
+    name: str | None = None
+    status: str | None = None
+    schedule: Any = Field(default=None, description="As the API returned it; the shape is not documented")

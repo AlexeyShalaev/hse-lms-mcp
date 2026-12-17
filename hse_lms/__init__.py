@@ -1,12 +1,15 @@
 """Unofficial SDK, CLI and MCP server for HSE SmartLMS (edu.hse.ru): courses, deadlines, grades, files, submissions;
-plus the personal cabinet (lk.hse.ru), teaching evaluation (lms.hse.ru/rt) and service desk requests (pmo.hse.ru)."""
+plus the personal cabinet (lk.hse.ru), teaching evaluation (lms.hse.ru/rt), service desk requests (pmo.hse.ru)
+and read-only course selection (courseselect.hse.ru)."""
 
 from .__version__ import __version__
 from .client import BASE_URL, FileInput, Lms
+from .electives import ELECTIVES_HOSTS, Electives
 from .errors import (
     LmsError,
     LoginError,
     MethodNotAvailableError,
+    ServiceUnavailableError,
     SessionExpiredError,
     SubmissionError,
     UnsafeRedirectError,
@@ -14,10 +17,16 @@ from .errors import (
 )
 from .lk import Lk
 from .models import (
+    CampaignInfo,
     Course,
     CourseContents,
+    CourseSchedule,
     Deadline,
     Discussion,
+    ElectiveCourse,
+    ElectiveCourses,
+    ElectiveGroup,
+    ElectivesUser,
     FileRef,
     GradeItem,
     LkClaim,
@@ -31,6 +40,7 @@ from .models import (
     LkSection,
     Module,
     ModuleDetail,
+    PlanSection,
     Post,
     SdComment,
     SdField,
@@ -39,6 +49,7 @@ from .models import (
     SdRequestDetail,
     SdRequestType,
     Section,
+    SelectionOp,
     ServiceDeskInfo,
     SessionInfo,
     SopEvent,
@@ -47,6 +58,7 @@ from .models import (
     SopOption,
     SopQuestion,
     SopSubmitResult,
+    StudyPlan,
     SubmissionStatus,
     SubmitResult,
 )
@@ -55,10 +67,18 @@ from .sop import Sop
 
 __all__ = [
     "BASE_URL",
+    "ELECTIVES_HOSTS",
+    "CampaignInfo",
     "Course",
     "CourseContents",
+    "CourseSchedule",
     "Deadline",
     "Discussion",
+    "ElectiveCourse",
+    "ElectiveCourses",
+    "ElectiveGroup",
+    "Electives",
+    "ElectivesUser",
     "FileInput",
     "FileRef",
     "GradeItem",
@@ -78,6 +98,7 @@ __all__ = [
     "MethodNotAvailableError",
     "Module",
     "ModuleDetail",
+    "PlanSection",
     "Post",
     "SdComment",
     "SdField",
@@ -86,8 +107,10 @@ __all__ = [
     "SdRequestDetail",
     "SdRequestType",
     "Section",
+    "SelectionOp",
     "ServiceDesk",
     "ServiceDeskInfo",
+    "ServiceUnavailableError",
     "SessionExpiredError",
     "SessionInfo",
     "Sop",
@@ -97,6 +120,7 @@ __all__ = [
     "SopOption",
     "SopQuestion",
     "SopSubmitResult",
+    "StudyPlan",
     "SubmissionError",
     "SubmissionStatus",
     "SubmitResult",

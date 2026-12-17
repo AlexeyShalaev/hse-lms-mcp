@@ -1,6 +1,6 @@
 [project]
 site_name = "hse-lms-mcp"
-site_description = "Unofficial SDK, CLI and MCP server for HSE: SmartLMS (edu.hse.ru) courses, deadlines, grades, files, submissions; personal cabinet timetable and requests, teaching evaluation, service desk"
+site_description = "Unofficial SDK, CLI and MCP server for HSE: SmartLMS (edu.hse.ru) courses, deadlines, grades, files, submissions; personal cabinet timetable and requests, teaching evaluation, service desk, course selection"
 site_author = "Alexey Shalaev"
 repo_name = "AlexeyShalaev/hse-lms-mcp"
 repo_url = "https://github.com/AlexeyShalaev/hse-lms-mcp"
@@ -23,6 +23,7 @@ nav = [
         { "Оценка преподавания (СОП)" = "guide/sop.md" },
         { "Обращения в сервис-деск" = "guide/servicedesk.md" },
         { "Личный кабинет" = "guide/lk.md" },
+        { "Курсы по выбору" = "guide/electives.md" },
     ] },
     { "API" = "reference/index.md" },
     { "Изменения" = "changelog.md" },

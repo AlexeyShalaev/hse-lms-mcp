@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from .client import Lms
 from .config import keyring_set, private_write
+from .electives import Electives
 from .errors import LmsError
 from .lk import Lk
 from .models import Deadline
@@ -242,6 +243,111 @@ _COMMANDS: dict[str, Callable[[Lms, argparse.Namespace], str]] = {
 }
 
 
+# ------------------------------------------------------------- electives (courseselect.hse.ru)
+
+
+def _el_token(el: Electives, a: argparse.Namespace) -> str:
+    raw = sys.stdin.readline() if a.stdin or not sys.stdin.isatty() else getpass.getpass("courseselect token: ")
+    el.save_token(raw)
+    user = el.user()
+    return f"saved to {el.token_file}; token belongs to {user.fio or user.email or user.id}"
+
+
+def _el_whoami(el: Electives, a: argparse.Namespace) -> str:
+    u = el.user()
+    return _dump(u) if a.json else f"{u.fio} <{u.email}>, student {u.student_id}"
+
+
+def _el_ops(el: Electives, a: argparse.Namespace) -> str:
+    res = el.operations()
+    return _dump(res) if a.json else "\n".join(f"{o.id}  {o.name}" for o in res)
+
+
+def _el_campaign(el: Electives, a: argparse.Namespace) -> str:
+    c = el.campaign(a.op)
+    return _dump(c) if a.json else f"campaign {c.campaign}, stage {c.stage}, wave {c.wave}, year {c.ed_year}"
+
+
+def _el_courses(el: Electives, a: argparse.Namespace) -> str:
+    res = el.courses(a.op)
+    if a.json:
+        return _dump(res)
+    rows = [c for c in res.courses if c.status or a.all]
+    lines = [f"stage {res.stage}, wave {res.wave}; {len(rows)} of {len(res.courses)} courses"]
+    lines += [
+        f"{c.status or '-':<24} {c.credits if c.credits is not None else '':>4}  {c.name or '?'}  [{c.id}]"
+        for c in sorted(rows, key=lambda c: (c.status is None, c.name or ""))
+    ]
+    return "\n".join(lines)
+
+
+def _el_plan(el: Electives, a: argparse.Namespace) -> str:
+    res = el.study_plan(a.op)
+    if a.json:
+        return _dump(res)
+    return "\n".join(
+        f"{'  ' * max((s.level or 1) - 1, 0)}{s.name} ({s.credits if s.credits is not None else '?'} cr.)"
+        for s in res.sections
+    )
+
+
+def _el_history(el: Electives, a: argparse.Namespace) -> str:
+    res = el.request_history(a.op)
+    return _dump(res) if a.json or res else "no request status changes in this campaign"
+
+
+def _el_schedule(el: Electives, a: argparse.Namespace) -> str:
+    return _dump(el.schedule(a.proposal_id, a.op))
+
+
+_EL_COMMANDS: dict[str, Callable[[Electives, argparse.Namespace], str]] = {
+    "token": _el_token,
+    "whoami": _el_whoami,
+    "ops": _el_ops,
+    "campaign": _el_campaign,
+    "courses": _el_courses,
+    "plan": _el_plan,
+    "history": _el_history,
+    "schedule": _el_schedule,
+}
+
+
+def build_electives_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        prog="hse-lms electives", description="Course selection (courseselect.hse.ru / SmartWay), read-only"
+    )
+    ap.add_argument("--host", help="courseselect.hse.ru (default) or smartway.hse.ru")
+    ap.add_argument("--op", help="selection operation id, when you have several (see `ops`)")
+    ap.add_argument("--json", action="store_true", help="machine-readable output")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("token", help="save the `token` cookie copied from the browser (it lives about an hour)")
+    p.add_argument("--stdin", action="store_true", help="read the token from stdin instead of prompting")
+    sub.add_parser("whoami", help="check the token")
+    sub.add_parser("ops", help="your selection operations (programme and year)")
+    sub.add_parser("campaign", help="stage and wave of the campaign")
+    p = sub.add_parser("courses", help="courses with your request status")
+    p.add_argument("--all", action="store_true", help="also courses you have not requested")
+    sub.add_parser("plan", help="your study plan sections")
+    sub.add_parser("history", help="status changes of your requests")
+    p = sub.add_parser("schedule", help="class schedule of one course or of all your courses")
+    p.add_argument("proposal_id", nargs="?", help="course id from `courses`; omit for all")
+    return ap
+
+
+def electives_main(argv: Sequence[str]) -> None:
+    a = build_electives_parser().parse_args(list(argv))
+    try:
+        el = Electives(host=a.host, op_id=a.op)
+    except (LmsError, ValueError) as e:
+        sys.exit(f"{type(e).__name__}: {e}")
+    try:
+        print(_EL_COMMANDS[a.cmd](el, a))
+    except (LmsError, ValueError) as e:
+        sys.exit(f"{type(e).__name__}: {e}")
+    finally:
+        el.close()
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="hse-lms", description="HSE SmartLMS and other HSE systems from the terminal")
     ap.add_argument(
@@ -320,6 +426,7 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--limit", type=int, default=100)
     q = lk.add_parser("sections", help="pages of the cabinet available to you")
     q.add_argument("--all", action="store_true", help="include the continuing-education marketplace")
+    sub.add_parser("electives", help="course selection, courseselect.hse.ru (see `electives -h`)", add_help=False)
     sub.add_parser("mcp", help="run the MCP server (same as hse-lms-mcp)", add_help=False)
     return ap
 
@@ -330,6 +437,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         from .mcp_server import run  # noqa: PLC0415 - keep the CLI start fast
 
         run(args[1:])
+        return
+    if args[:1] == ["electives"]:
+        electives_main(args[1:])
         return
     a = build_parser().parse_args(args)
     lms = Lms(
