@@ -131,7 +131,8 @@ CLAIMS = [
         "active": "0",
         "created": "2026-08-26T16:52:16+03:00",
         "updated": "bad",
-        "url": "https://bpm.hse.ru/Runtime/Runtime/Form/ARMY__f__RequestByStudentView/?RequestGUID=g",
+        "url": "https://bpm.hse.ru/Runtime/Runtime/Form/ARMY__f__RequestByStudentView/?RequestGUID=g</link>"
+        "<display>Форма</display></hyperlink>",
         "priority": "high",
     },
     {"num": "77", "text": "<b>Выписка</b>", "state_name": "Выполнено", "active": "1", "url": "https://pmo.hse.ru/x"},

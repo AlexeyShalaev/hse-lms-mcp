@@ -49,6 +49,7 @@ AUTH_URL = f"https://{SSO_HOST}/realms/hse/protocol/openid-connect/auth?" + urle
     {"client_id": "elk", "redirect_uri": LK_BASE + CALLBACK, "response_type": "code", "scope": "openid"}
 )
 _TOKEN = re.compile(r"accessToken\s*=\s*['\"]([\w-]+\.[\w-]+\.[\w-]*)['\"]")
+_URL = re.compile(r"https?://[^\s<>\"']+")  # claims wrap it in XML: <hyperlink><link>...</link>...
 _WEEK = 7  # get-myschedule returns begin_date and the six days after it
 _MAX_DAYS = 62
 _MAX_ITEMS = 500
@@ -335,7 +336,8 @@ class Lk:
             if not isinstance(c, dict):
                 continue
             title, _ = _html(c.get("text") or c.get("name"))
-            url = _s(c.get("url"))
+            found = _URL.search(str(c.get("url") or ""))
+            url = found.group(0) if found else None
             active = c.get("active")
             out.append(
                 LkClaim(
