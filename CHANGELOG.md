@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.2.0...hse-lms-mcp-v0.3.0) (2026-12-17)
+
+
+### Features
+
+* read-only HSE service desk (pmo.hse.ru) ([#10](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/10)) ([27baff7](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/27baff78d0c75e75ca3448a9c0b3c8cdf726518f))
+* read-only personal cabinet (lk.hse.ru) ([#11](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/11)) ([cbc42d3](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/cbc42d39a6b6c819fc77bc16a45c316c48c580a5))
+* student evaluation of teaching (СОП) on lms.hse.ru ([#8](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/8)) ([4c32870](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/4c32870bf7c3f6efceb360decf8e2838bbe59248))
+
 ## [0.2.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.1.0...hse-lms-mcp-v0.2.0) (2026-12-01)
 
 
