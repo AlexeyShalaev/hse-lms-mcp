@@ -11,7 +11,7 @@
 
 Проект не связан с НИУ ВШЭ. Работает только с вашим собственным аккаунтом и ходит на сайты как браузер:
 не чаще запроса в 0,7 с и только по https на edu.hse.ru, lk.hse.ru, lms.hse.ru, pmo.hse.ru,
-courseselect.hse.ru и единый вход saml.hse.ru.
+courseselect.hse.ru, www.hse.ru (открытый каталог ВКР) и единый вход saml.hse.ru.
 
 ## Что умеет
 
@@ -31,6 +31,7 @@ courseselect.hse.ru и единый вход saml.hse.ru.
 | Обращения в сервис-деск pmo.hse.ru: статусы, ответы, формы заявок | `ServiceDesk().requests()` и др. | `desk …` | `servicedesk_*` |
 | Личный кабинет lk.hse.ru: расписание, программы, стипендии, уведомления, все заявки | `Lk().schedule()` и др. | `lk …` | `lk_*` |
 | Курсы по выбору: каталоги, заявки, выбор расписания, отзыв | `Electives().apply()` и др. | `electives …` | `electives_*` |
+| Каталог ВКР www.hse.ru/edu/vkr: поиск, аннотации, полные тексты, без входа | `Vkr().search()` и др. | `vkr …` | `vkr_*` |
 
 ## Установка
 

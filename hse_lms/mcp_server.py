@@ -27,7 +27,7 @@ import threading
 from collections.abc import Awaitable, Callable, MutableMapping, Sequence
 from datetime import date
 from pathlib import Path
-from typing import Annotated, Any, ParamSpec, TypeVar
+from typing import Annotated, Any, Literal, ParamSpec, TypeVar
 
 import uvicorn
 from mcp.server import MCPServer
@@ -72,9 +72,13 @@ from .models import (
     SopSubmitResult,
     StudyPlan,
     SubmitResult,
+    VkrFilters,
+    VkrPage,
+    VkrWork,
 )
 from .servicedesk import ServiceDesk
 from .sop import Sop
+from .vkr import Vkr
 
 INSTRUCTIONS = """\
 Tools for the user's own account in HSE systems; most are SmartLMS (edu.hse.ru, Moodle).
@@ -102,7 +106,11 @@ electives_list_operations returns several. Writing: electives_apply (a course fr
 'Принята', electives_choose_schedule (one group of every type; in wave 2 a course without a schedule is cancelled
 the same day), electives_withdraw (the place is lost; first come, first served). Every write tool has dry_run:
 show the user the result of a dry run first. Statuses change within an hour: re-read electives_list_courses.
-"""
+vkr_* tools search the public catalog of HSE graduation theses (ВКР, www.hse.ru/edu/vkr/, no login, about 130 000
+works): vkr_search by title words, student, supervisor, faculty, programme, year, level, grade; vkr_get_work for the
+abstract and the full-text link; vkr_download_work saves the full text when the author published it. Names of
+faculties and programmes are matched by vkr_search itself; vkr_list_filters shows them. Do not crawl all pages.
+"""  # noqa: RUF001
 
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
 SAVE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
@@ -165,6 +173,7 @@ def build_server(
     download_dir: Path | None = None,
     lms: Lms | None = None,
     electives: Electives | None = None,
+    vkr: Vkr | None = None,
 ) -> MCPServer:
     """Build the MCP server. The client is created lazily on the first tool call.
 
@@ -176,6 +185,7 @@ def build_server(
         download_dir: where ``download_file`` saves; ``None`` reads ``HSE_LMS_DOWNLOAD_DIR``.
         lms: a ready client (tests, embedding); by default one is built from the environment.
         electives: a ready course selection client; by default one is built from the environment.
+        vkr: a ready client for the theses catalog (tests); by default a new one.
     """
     submit = not _env_off("HSE_LMS_ALLOW_SUBMIT") if allow_submit is None else allow_submit
     downloads = download_dir or Path(os.environ.get("HSE_LMS_DOWNLOAD_DIR", "~/Downloads/hse-lms")).expanduser()
@@ -187,6 +197,7 @@ def build_server(
     desks: dict[str, ServiceDesk] = {}
     cabinets: dict[str, Lk] = {}
     picks: dict[str, Electives] = {}
+    theses: dict[str, Vkr] = {}
     guard = threading.Lock()
 
     def client() -> Lms:
@@ -221,6 +232,12 @@ def build_server(
             if "electives" not in picks:
                 picks["electives"] = electives or Electives()
             return picks["electives"]
+
+    def catalog() -> Vkr:
+        with guard:
+            if "vkr" not in theses:
+                theses["vkr"] = vkr or Vkr()
+            return theses["vkr"]
 
     server = MCPServer(
         "hse-lms",
@@ -529,6 +546,103 @@ def build_server(
         """Class schedule of one course, or of every course with a request status, split by study group.
         mine=true marks the student's groups; the other groups of the course are the alternatives."""
         return choice().schedule(proposal_id, op_id)
+
+    @tool(annotations=READ)
+    @_explain
+    def vkr_search(
+        title: Annotated[str | None, Field(description="Words of the thesis title")] = None,
+        student: Annotated[str | None, Field(description="Author's name, any part (surname is enough)")] = None,
+        supervisor: Annotated[str | None, Field(description="Supervisor's name, any part")] = None,
+        faculty: Annotated[
+            str | None, Field(description="Campus or faculty: id from vkr_list_filters, or its name or part of it")
+        ] = None,
+        program: Annotated[
+            str | None, Field(description="Programme: value like p123 from vkr_list_filters, or its name")
+        ] = None,
+        year: Annotated[int | None, Field(ge=2000, le=2100, description="Year of the defence")] = None,
+        level: Annotated[Literal["bachelor", "master"] | None, Field(description="Degree level")] = None,
+        min_rating: Annotated[int | None, Field(ge=7, le=10, description="Grade this high or higher")] = None,
+        full_text: Annotated[
+            bool | None, Field(description="true: only works with a published full text; false: only without")
+        ] = None,
+        language: Annotated[Literal["ru", "en"] | None, Field(description="Language the work is written in")] = None,
+        page: Annotated[int, Field(ge=1, description="Page, 10 works each")] = 1,
+    ) -> VkrPage:
+        """Search the public catalog of HSE graduation theses (VKR). Filters combine with AND; total is the number
+        of matches, 10 per page. Results have no abstract: call vkr_get_work for it."""
+        return catalog().search(
+            title=title,
+            student=student,
+            supervisor=supervisor,
+            faculty=faculty,
+            program=program,
+            year=year,
+            level=level,
+            min_rating=min_rating,
+            full_text=full_text,
+            language=language,
+            page=page,
+        )
+
+    @tool(annotations=READ)
+    @_explain
+    def vkr_get_work(
+        work_id: Annotated[int, Field(description="Thesis id from vkr_search (the number in /edu/vkr/<id>)")],
+        lang: Annotated[
+            Literal["ru", "en"] | None, Field(description="en: English title and abstract, if has_en_version")
+        ] = None,
+    ) -> VkrWork:
+        """One graduation thesis: title, author, supervisors, programme, year, grade, the full abstract and
+        file_url when the author published the full text."""
+        return catalog().work(work_id, lang=lang)
+
+    @tool(annotations=READ)
+    @_explain
+    def vkr_list_filters(
+        search: Annotated[
+            str | None, Field(description="Keep only campuses, faculties and programmes whose name contains this")
+        ] = None,
+    ) -> VkrFilters:
+        """Values for vkr_search: campuses with faculties (ids), programmes (p-values), years, grades."""
+        f = catalog().filters()
+        if not search:
+            return f
+        key = search.casefold()
+        campuses = [
+            c.model_copy(
+                update={
+                    "faculties": c.faculties
+                    if key in c.title.casefold()
+                    else [o for o in c.faculties if key in o.title.casefold()]
+                }
+            )
+            for c in f.campuses
+        ]
+        return f.model_copy(
+            update={
+                "campuses": [c for c in campuses if c.faculties or key in c.title.casefold()],
+                "programs": [o for o in f.programs if key in o.title.casefold()],
+            }
+        )
+
+    @tool(annotations=READ)
+    @_explain
+    def vkr_suggest(
+        kind: Annotated[Literal["title", "student", "supervisor"], Field(description="Which field to complete")],
+        query: Annotated[str, Field(min_length=1, description="Beginning of a name or title words")],
+        limit: Annotated[int, Field(ge=1, le=100)] = 20,
+    ) -> list[str]:
+        """Exact names or titles the catalog knows, as the site suggests them while typing."""
+        return catalog().suggest(kind, query)[:limit]
+
+    @tool(annotations=SAVE)
+    @_explain
+    def vkr_download_work(
+        work_id: Annotated[int, Field(description="Thesis id; its vkr_get_work must have a file_url")],
+    ) -> DownloadResult:
+        """Download the published full text of a thesis into the server's download directory."""
+        p = catalog().download(work_id, downloads / "vkr")
+        return DownloadResult(path=str(p), name=p.name, size=p.stat().st_size)
 
     if submit:
 

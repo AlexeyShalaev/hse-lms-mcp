@@ -19,9 +19,10 @@ from .config import keyring_set, private_write
 from .electives import Electives
 from .errors import LmsError
 from .lk import Lk
-from .models import Deadline, ElectivesWrite
+from .models import Deadline, ElectivesWrite, VkrWork
 from .servicedesk import ServiceDesk
 from .sop import Sop
+from .vkr import Vkr
 
 _HOW = {
     "session": "session is alive",
@@ -496,6 +497,129 @@ def electives_main(argv: Sequence[str]) -> None:
         el.close()
 
 
+def _vkr_line(w: VkrWork) -> str:
+    who = ", ".join(p.name for p in w.supervisors)
+    grade = f" | {w.rating}" if w.rating is not None else ""
+    return f"[{w.id}] {w.year or '?'} | {w.title} | {w.student or '?'} | {who or '?'} | {w.program or '?'}{grade}"
+
+
+def _vkr_search(v: Vkr, a: argparse.Namespace) -> str:
+    page = v.search(
+        title=a.title,
+        student=a.student,
+        supervisor=a.supervisor,
+        faculty=a.faculty,
+        program=a.program,
+        year=a.year,
+        level=a.level,
+        min_rating=a.min_rating,
+        full_text=a.full_text,
+        language=a.language,
+        page=a.page,
+    )
+    if a.json:
+        return _dump(page)
+    head = f"{page.total} works, page {page.page} of {page.pages}"
+    return "\n".join([head, *(_vkr_line(w) for w in page.works)])
+
+
+def _vkr_work(v: Vkr, a: argparse.Namespace) -> str:
+    w = v.work(a.work_id, lang="en" if a.en else None)
+    if a.json:
+        return _dump(w)
+    rows = [
+        w.title,
+        f"student: {w.student or '?'}",
+        f"supervisor: {', '.join(p.name for p in w.supervisors) or '?'}",
+        f"{w.faculty or '?'} / {w.program or '?'} ({w.level or '?'}), {w.year or '?'}",
+    ]
+    if w.rating is not None:
+        rows.append(f"grade: {w.rating}")
+    rows.append(f"full text: {w.file_url or 'not published'}")
+    rows.append(w.url)
+    if w.abstract:
+        rows += ["", w.abstract]
+    return "\n".join(rows)
+
+
+def _vkr_filters(v: Vkr, a: argparse.Namespace) -> str:
+    f = v.filters()
+    if a.json:
+        return _dump(f)
+    key = (a.search or "").casefold()
+    rows = []
+    for c in f.campuses:
+        units = [o for o in c.faculties if key in o.title.casefold()] if key not in c.title.casefold() else c.faculties
+        if units or key in c.title.casefold():
+            rows.append(f"{c.title} [{c.id}]")
+            rows += [f"  {o.title} [{o.value}]" for o in units]
+    progs = [o for o in f.programs if key in o.title.casefold()]
+    if progs:
+        rows += ["", "programmes:", *(f"  {o.title} [{o.value}]" for o in progs)]
+    if not key:
+        rows += ["", f"years: {', '.join(map(str, f.years))}"]
+    return "\n".join(rows) or "nothing matches"
+
+
+def _vkr_suggest(v: Vkr, a: argparse.Namespace) -> str:
+    items = v.suggest(a.kind, a.query)
+    return _dump(items) if a.json else "\n".join(items)
+
+
+def _vkr_download(v: Vkr, a: argparse.Namespace) -> str:
+    return str(v.download(a.work_id, a.out))
+
+
+_VKR_COMMANDS: dict[str, Callable[[Vkr, argparse.Namespace], str]] = {
+    "search": _vkr_search,
+    "work": _vkr_work,
+    "filters": _vkr_filters,
+    "suggest": _vkr_suggest,
+    "download": _vkr_download,
+}
+
+
+def build_vkr_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        prog="hse-lms vkr", description="Public catalog of HSE graduation theses (www.hse.ru/edu/vkr/), no login"
+    )
+    ap.add_argument("--json", action="store_true", help="machine-readable output")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("search", help="search theses; filters combine, 10 per page")
+    p.add_argument("--title", help="words of the title")
+    p.add_argument("--student", help="author's name, any part")
+    p.add_argument("--supervisor", help="supervisor's name, any part")
+    p.add_argument("--faculty", help="campus or faculty: id from `filters` or its name")
+    p.add_argument("--program", help="programme: p-value from `filters` or its name")
+    p.add_argument("--year", type=int, help="year of the defence")
+    p.add_argument("--level", choices=("bachelor", "master"))
+    p.add_argument("--min-rating", type=int, choices=range(7, 11), help="grade this high or higher")
+    p.add_argument("--full-text", action=argparse.BooleanOptionalAction, help="only with (or without) full text")
+    p.add_argument("--language", choices=("ru", "en"), help="language of the work")
+    p.add_argument("--page", type=int, default=1)
+    p = sub.add_parser("work", help="one thesis with its abstract and full-text link")
+    p.add_argument("work_id", type=int)
+    p.add_argument("--en", action="store_true", help="English title and abstract, when there are")
+    p = sub.add_parser("filters", help="campuses, faculties and programmes with their ids")
+    p.add_argument("--search", help="only names containing this")
+    p = sub.add_parser("suggest", help="names or titles the catalog knows")
+    p.add_argument("kind", choices=("title", "student", "supervisor"))
+    p.add_argument("query")
+    p = sub.add_parser("download", help="save the published full text")
+    p.add_argument("work_id", type=int)
+    p.add_argument("-o", "--out", type=Path, default=Path.cwd())
+    return ap
+
+
+def vkr_main(argv: Sequence[str]) -> None:
+    a = build_vkr_parser().parse_args(list(argv))
+    with Vkr() as v:
+        try:
+            print(_VKR_COMMANDS[a.cmd](v, a))
+        except (LmsError, ValueError) as e:
+            sys.exit(f"{type(e).__name__}: {e}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="hse-lms", description="HSE SmartLMS and other HSE systems from the terminal")
     ap.add_argument(
@@ -575,6 +699,7 @@ def build_parser() -> argparse.ArgumentParser:
     q = lk.add_parser("sections", help="pages of the cabinet available to you")
     q.add_argument("--all", action="store_true", help="include the continuing-education marketplace")
     sub.add_parser("electives", help="course selection, courseselect.hse.ru (see `electives -h`)", add_help=False)
+    sub.add_parser("vkr", help="public catalog of graduation theses, www.hse.ru/edu/vkr (see `vkr -h`)", add_help=False)
     sub.add_parser("mcp", help="run the MCP server (same as hse-lms-mcp)", add_help=False)
     return ap
 
@@ -588,6 +713,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     if args[:1] == ["electives"]:
         electives_main(args[1:])
+        return
+    if args[:1] == ["vkr"]:
+        vkr_main(args[1:])
         return
     a = build_parser().parse_args(args)
     lms = Lms(

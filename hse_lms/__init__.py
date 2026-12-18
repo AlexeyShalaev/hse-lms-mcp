@@ -1,6 +1,6 @@
 """Unofficial SDK, CLI and MCP server for HSE SmartLMS (edu.hse.ru): courses, deadlines, grades, files, submissions;
 plus the personal cabinet (lk.hse.ru), teaching evaluation (lms.hse.ru/rt), service desk requests (pmo.hse.ru)
-and read-only course selection (courseselect.hse.ru)."""
+course selection (courseselect.hse.ru) and the public catalog of graduation theses (www.hse.ru/edu/vkr)."""
 
 from .__version__ import __version__
 from .client import BASE_URL, FileInput, Lms
@@ -66,9 +66,16 @@ from .models import (
     StudyPlan,
     SubmissionStatus,
     SubmitResult,
+    VkrCampus,
+    VkrFilters,
+    VkrOption,
+    VkrPage,
+    VkrPerson,
+    VkrWork,
 )
 from .servicedesk import ServiceDesk
 from .sop import Sop
+from .vkr import Vkr
 
 __all__ = [
     "BASE_URL",
@@ -135,6 +142,13 @@ __all__ = [
     "SubmissionStatus",
     "SubmitResult",
     "UnsafeRedirectError",
+    "Vkr",
+    "VkrCampus",
+    "VkrFilters",
+    "VkrOption",
+    "VkrPage",
+    "VkrPerson",
+    "VkrWork",
     "WriteNotAllowedError",
     "__version__",
 ]
