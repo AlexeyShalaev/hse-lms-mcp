@@ -219,7 +219,7 @@ class Ruz:
             headers={"User-Agent": f"hse-lms-mcp/{__version__} (+https://github.com/AlexeyShalaev/hse-lms-mcp)"},
         )
         self._settings: dict[int, dict[str, Any]] = {}
-        self._last = 0.0
+        self._last = float("-inf")  # the first request never waits, even right after boot
         self._lock = threading.Lock()
 
     def __repr__(self) -> str:
