@@ -179,6 +179,21 @@ CATALOG = {
         {"name": "no id"},
     ],
 }
+CATALOG_Q = {"result": True, "data": [{"id": "cat-1", "q": 12, "tab_id": 3}, {"id": "cat-2", "q": 0, "tab_id": 3}]}
+EXTRA = {
+    "stage": 1,
+    "wave": 2,
+    "result": True,
+    "data": [{"id": "add-1", "name": "Extra Course", "credits": 4, "tab_id": 6, "tab": "Дополнительные дисциплины"}],
+}
+EXTRA_Q = {"result": True, "data": [{"id": "add-1", "q": 3, "tab_id": 6}]}
+MINOR_SLOT = "minor-slot-1"
+MINOR_POOL = {"result": True, "data": [{"id": "minor-1", "name": "Minor Course", "credits": 6, "period1": 1}]}
+MINOR_QUOTAS = {"result": True, "data": [{"id": "minor-1", "q": 4}]}
+PLAN_Q = {"result": True, "data": [{"id": COURSE_A, "q": 5}]}
+GROUP_LOAD = {
+    "data": [{"course_id": COURSE_A, "group_id": GROUP_A, "group_filled": 2, "group_quota": 1, "waiting": 4}, {}]
+}
 HISTORY = [{"status": "Принята", "discipline_name": "Data Engineering", "token": "leak"}]
 
 
@@ -237,6 +252,8 @@ class FakeCourseSelect:
     posted: list[dict[str, Any]] = field(default_factory=list)
     post_reply: dict[str, Any] = field(default_factory=lambda: {"result": True, "data": None})
     calls: list[httpx.Request] = field(default_factory=list)
+    minor_rows: list[dict[str, Any]] = field(default_factory=list)
+    minor_chosen: list[dict[str, Any]] = field(default_factory=list)
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self)
@@ -273,7 +290,20 @@ class FakeCourseSelect:
             "selected2_l": SELECTED_L,
             "selected2_o": SELECTED_O,
             "myplan2": MYPLAN,
-            "disciplines2": CATALOG if q.get("v_tab_id") == "3" else {"result": True, "data": []},
+            "disciplines2": {"3": CATALOG, "6": EXTRA}.get(q.get("v_tab_id") or "", {"result": True, "data": []}),
+            "disciplines2_q": {"3": CATALOG_Q, "6": EXTRA_Q}.get(q.get("v_tab_id") or "", {"result": True, "data": []}),
+            "myplan2_q": PLAN_Q,
+            "myplan2_m_q": {"result": True, "data": None},
+            "selected2_l_minor": {"result": True, "data": self.minor_rows},
+            "selected2_o_minor": {"result": True, "data": []},
+            "selectedminor_o": {"result": True, "data": self.minor_chosen or None},
+            "tree_minor": {"result": True, "data": [{"id": MINOR_SLOT, "id_sp": 9}]}
+            if q.get("v_minor_id") == "m-1"
+            else {"result": True, "data": []},
+            "getcourses_other_plans_minor": MINOR_POOL
+            if q.get("v_course_id") == MINOR_SLOT
+            else {"result": False, "error": "no such minor"},
+            "get_courses_other_plans_quotas_minor": MINOR_QUOTAS,
             "getcourses_other_plans": POOL
             if q.get("v_course_id") == SLOT
             else {"result": False, "error": "Обратитесь к разработчику приложения"},
@@ -284,6 +314,8 @@ class FakeCourseSelect:
         if method == "disciplines" and req.method == "POST":
             self.posted.append(json.loads(req.content))
             return httpx.Response(200, json=self.post_reply)
+        if method == "schedule/peo" and req.method == "POST":
+            return httpx.Response(200, json=GROUP_LOAD)
         if method == "schedule":
             return httpx.Response(200, json=SCHEDULE if q.get("p_id") == COURSE_A else {"data": []})
         if method in bodies:

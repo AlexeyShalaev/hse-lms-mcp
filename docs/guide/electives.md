@@ -56,6 +56,8 @@ hse-lms electives courses     # курсы с вашим статусом зая
 hse-lms electives plan        # учебный план: разделы и курсы в них, кредиты, модули
 hse-lms electives catalog     # факультативы всего университета; --module 3 оставит курсы 3 модуля
 hse-lms electives magolego --search данн --module 3 --free   # МагоЛего со свободными местами
+hse-lms electives catalog --tab 6  # дополнительные дисциплины; вкладки ниже
+hse-lms electives minor            # майнор: план и слоты; --slot <id> покажет курсы слота
 hse-lms electives history     # история статусов заявок
 hse-lms electives apply <id> [<id> ...]                 # подать заявку (спросит подтверждение)
 hse-lms electives choose-schedule <id> --group <группа>  # выбрать группы: по одной каждого типа
@@ -101,22 +103,42 @@ with Electives() as el:  # токен из env или electives.json, иначе
 | `campaign(op_id=None)` | `CampaignInfo`: `stage`, `wave`, `campaign`, курс обучения |
 | `courses(op_id=None)` | `ElectiveCourses`: курсы со статусом заявки, кредитами, модулями, группами |
 | `study_plan(op_id=None)` | `StudyPlan`: дерево плана (`parent_id`): разделы и курсы (`kind="course"`, модули, id курса) |
-| `catalog(tab_id=3, op_id=None)` | `ElectiveCatalog`: курсы вкладки каталога (3 = факультативы): кредиты, модули, кампус, `paid`, `min_grade` |
+| `catalog(tab_id=3, op_id=None)` | `ElectiveCatalog`: курсы вкладки каталога: кредиты, модули, кампус, `paid`, `min_grade`, `places` |
 | `magolego(slot_id=None, op_id=None)` | `ElectiveCatalog`: курсы МагоЛего для слота плана, `places` = свободные места |
+| `minor_plan(op_id=None)` | `dict`: выбранный майнор, его слоты (`id`, `id_sp`), свободные места |
+| `minor(slot_id, op_id=None)` | `ElectiveCatalog`: курсы слота майнора со свободными местами |
 | `request_history(op_id=None)` | `list[dict]`: изменения статусов заявок на курсы и группы |
-| `schedule(proposal_id=None, op_id=None)` | `list[CourseSchedule]`: группы курса (`mine`, места, статус) и их занятия |
+| `schedule(proposal_id=None, op_id=None)` | `list[CourseSchedule]`: группы курса (`mine`, места, `filled` = сколько уже записано, очередь, статус) и их занятия |
 | `login()` | вход через ADFS сохранённым паролем, токен в `electives.json` |
 | `save_token(token)` | сохраняет токен в `electives.json` |
-| `apply(course_ids, dry_run=False)` | `ElectivesWrite`: заявка на курсы из `catalog` или `magolego` |
+| `apply(course_ids, tab_id=None, minor_slot=None, minor_parent=None, dry_run=False)` | `ElectivesWrite`: заявка на курсы любой вкладки, МагоЛего или майнора |
 | `choose_schedule(course_id, group_ids=None, dry_run=False)` | `ElectivesWrite`: группы курса, по одной каждого типа |
 | `withdraw(course_ids, dry_run=False)` | `ElectivesWrite`: отзыв заявок вместе с группами |
 | `call(method, params, body=None)` | сырой ответ `GET /hse/<method>` (или `POST` с `body`) |
+
+### Вкладки каталога
+
+| `tab_id` | Вкладка |
+|---|---|
+| 1 | По выбору: курсы по выбору своего плана |
+| 3 | Факультативы всего университета |
+| 5 | Английский язык |
+| 6 | Дополнительные дисциплины |
+| 2, 4 | есть на сайте, без названия в меню |
+| 7 | МагоЛего (`magolego`) |
+| 8 | майнор (`minor`) |
+
+`catalog` берёт свободные места из `disciplines2_q`, `study_plan` — из `myplan2_q`, `schedule` — заполненность
+групп из `schedule/peo`. `apply` без `tab_id` ищет курс по вкладкам 3, 1, 6, 5, 2, 4, потом в МагоЛего.
+
+Майнор сделан по коду сайта: `tree_minor`, `getcourses_other_plans_minor`, заявка с `tab_id: 8` и `parent_id`
+слота. На аккаунте без майнора эти вызовы пустые, поэтому на живых данных он не проверен.
 
 ## MCP
 
 Инструменты появляются в том же сервере `hse-lms-mcp`. Читают: `electives_whoami`, `electives_list_operations`,
 `electives_get_campaign`, `electives_list_courses`, `electives_get_study_plan`, `electives_list_catalog`,
-`electives_list_magolego`, `electives_get_request_history`, `electives_get_schedule`. Меняют: `electives_apply`,
+`electives_list_magolego`, `electives_get_minor`, `electives_get_request_history`, `electives_get_schedule`. Меняют: `electives_apply`,
 `electives_choose_schedule`, `electives_withdraw`, у всех есть `dry_run`. Меняющие включены по умолчанию,
 отключаются `HSE_LMS_DISABLED_TOOLS=electives_apply,...` или `HSE_LMS_READ_ONLY=1`.
 

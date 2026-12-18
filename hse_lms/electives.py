@@ -55,7 +55,7 @@ from .models import (
     StudyPlan,
 )
 
-__all__ = ["ELECTIVES_HOSTS", "Electives"]
+__all__ = ["CATALOG_TABS", "ELECTIVES_HOSTS", "Electives"]
 
 ELECTIVES_HOSTS = ("courseselect.hse.ru", "smartway.hse.ru")
 _SECRET_KEYS = frozenset({"token", "password", "login", "p_key"})
@@ -74,6 +74,10 @@ _MAX_PENDING = 10  # "не более 10 заявок" in processing at once
 _CAN_APPLY = {None, "Отменена", "Отменена.Нет мест", "Отменена студентом"}
 _PENDING = {"Заявка в обработке", "Заявка отправлена"}
 _MAGOLEGO_TAB = 7
+_MINOR_TAB = 8
+CATALOG_TABS = {1: "По выбору", 3: "Факультативы", 5: "Английский язык", 6: "Дополнительные дисциплины"}
+"""Catalog tabs (``disciplines2?v_tab_id``) the site's menu knows by name; tabs 2 and 4 exist but are unnamed."""
+_APPLY_TABS = (3, 1, 6, 5, 2, 4)
 _LOGGED_SECRET = re.compile(r"\b(p_key|access_token|id_token)=[^&\s\"']+")
 
 
@@ -560,7 +564,7 @@ class Electives:
     def call(self, method: str, params: dict[str, str] | None = None, *, body: Any = None) -> Any:
         """GET ``/hse/<method>`` (or POST the JSON ``body``) with the token cookie and return the parsed JSON.
         A missing or dead token is renewed once through `login` when a password is stored."""
-        if not re.fullmatch(r"[a-z0-9_]+", method):
+        if not re.fullmatch(r"[a-z0-9_]+(/[a-z0-9_]+)?", method):
             raise ValueError(f"bad method name {method!r}")
         try:
             return self._call(method, params, body)
@@ -674,13 +678,15 @@ class Electives:
         )
 
     def courses(self, op_id: str | None = None) -> ElectiveCourses:
-        """Courses on offer with the student's request status (``selected2_l`` merged with ``selected2_o``)."""
+        """Courses on offer with the student's request status (``selected2_l`` merged with ``selected2_o``, plus
+        the minor's ``selected2_l_minor`` / ``selected2_o_minor``)."""
         op = self.resolve_op(op_id)
         params = self._params(op)
         full = self.call("selected2_l", params)
         short = self.call("selected2_o", params)
+        minor = _rows(self.call("selected2_l_minor", params)) + _rows(self.call("selected2_o_minor", params))
         merged: dict[str, dict[str, Any]] = {}
-        for row in _rows(full) + _rows(short):
+        for row in _rows(full) + _rows(short) + minor:
             if row.get("id") is None:
                 continue
             into = merged.setdefault(str(row["id"]), {})
@@ -698,11 +704,18 @@ class Electives:
         )
 
     def catalog(self, tab_id: int = 3, op_id: str | None = None) -> ElectiveCatalog:
-        """Courses on offer in one tab of the catalog (``disciplines2``). Tab 3 is "Факультативы": free
-        electives from the whole university, other faculties and campuses included."""
+        """Courses on offer in one tab of the catalog (``disciplines2``) with free places (``disciplines2_q``).
+        Tabs: 1 = "По выбору" (electives of the student's own plan), 3 = "Факультативы" (free electives from the
+        whole university), 5 = "Английский язык", 6 = "Дополнительные дисциплины"; see `CATALOG_TABS`."""
         op = self.resolve_op(op_id)
-        d = self.call("disciplines2", {**self._params(op), "v_tab_id": str(int(tab_id))})
+        params = {**self._params(op), "v_tab_id": str(int(tab_id))}
+        d = self.call("disciplines2", params)
         head = d if isinstance(d, dict) else {}
+        courses = [_catalog_course(r) for r in _rows(d) if r.get("id") is not None]
+        if courses:
+            places = {str(r.get("id")): _int(r.get("q")) for r in _rows(self.call("disciplines2_q", params))}
+            for c in courses:
+                c.places = places.get(c.id)
         return ElectiveCatalog(
             op_id=op,
             tab_id=int(tab_id),
@@ -710,7 +723,8 @@ class Electives:
             wave=_int(head.get("wave")),
             credits_required=head.get("credits_required"),
             student_grade=head.get("student_grade"),
-            courses=[_catalog_course(r) for r in _rows(d) if r.get("id") is not None],
+            total=len(courses),
+            courses=courses,
         )
 
     def magolego(self, slot_id: str | None = None, op_id: str | None = None) -> ElectiveCatalog:
@@ -740,16 +754,51 @@ class Electives:
         courses = [_pool_course(r, quotas.get(str(r["id"]))) for r in _rows(d) if r.get("id") is not None]
         return ElectiveCatalog(op_id=op, slot_id=str(slot_id), total=len(courses), courses=courses)
 
+    def minor_plan(self, op_id: str | None = None) -> dict[str, Any]:
+        """The minor part of the plan as the API returns it: ``tree_minor`` (the minor's sections and slots),
+        ``myplan2_m_q`` (free places) and ``selectedminor_o`` (the chosen minor). Empty for students without a
+        minor; a slot's ``id`` goes to `minor` and its ``id_sp`` to ``apply(minor_parent=...)``."""
+        op = self.resolve_op(op_id)
+        params = self._params(op)
+        chosen = self.call("selectedminor_o", params)
+        minor_id = next((r.get("id") for r in _rows(chosen) if r.get("id") is not None), None)
+        tree = self.call("tree_minor", {**params, "v_minor_id": str(minor_id)}) if minor_id is not None else None
+        return {
+            "selectedminor_o": _rows(chosen),
+            "tree_minor": _rows(tree) if tree is not None else [],
+            "myplan2_m_q": _rows(self.call("myplan2_m_q", params)),
+        }
+
+    def minor(self, slot_id: str, op_id: str | None = None) -> ElectiveCatalog:
+        """Courses on offer for a minor slot (``getcourses_other_plans_minor`` +
+        ``get_courses_other_plans_quotas_minor``), shaped like `magolego`. ``slot_id`` is the slot's ``id`` from
+        `minor_plan`. Built from the site's code; not yet seen on an account with a minor."""
+        op = self.resolve_op(op_id)
+        params = self._params(op)
+        d = self.call("getcourses_other_plans_minor", {**params, "v_course_id": str(slot_id)})
+        if isinstance(d, dict) and d.get("result") is False:
+            raise LmsError(f"getcourses_other_plans_minor: {_str(d.get('error')) or 'refused'}")
+        quotas = {
+            str(r.get("id")): _int(r.get("q"))
+            for r in _rows(self.call("get_courses_other_plans_quotas_minor", {**params, "v_parent_id": str(slot_id)}))
+        }
+        courses = [_pool_course(r, quotas.get(str(r["id"]))) for r in _rows(d) if r.get("id") is not None]
+        return ElectiveCatalog(op_id=op, tab_id=_MINOR_TAB, slot_id=str(slot_id), total=len(courses), courses=courses)
+
     def study_plan(self, op_id: str | None = None) -> StudyPlan:
         """Sections of the curriculum as a tree (``myplan2``): ``parent_id`` points to the parent section."""
         op = self.resolve_op(op_id)
-        d = self.call("myplan2", self._params(op))
+        params = self._params(op)
+        d = self.call("myplan2", params)
         data: dict[str, Any] = d["data"] if isinstance(d, dict) and isinstance(d.get("data"), dict) else {}
+        places = {str(r.get("id")): _int(r.get("q")) for r in _rows(self.call("myplan2_q", params))}
         levels: dict[Any, int] = {}
         nodes = []
         for s in data.get("variable") or []:
             if isinstance(s, dict):
                 node = _plan_node(s, levels)
+                if node.course_id is not None:
+                    node.places = places.get(node.course_id)
                 if node.level is not None:
                     levels[node.id] = node.level
                 nodes.append(node)
@@ -781,6 +830,10 @@ class Electives:
         else:
             targets = [c for c in known.values() if c.status]
         params = self._params(op)
+        load: dict[tuple[str, str], dict[str, Any]] = {}
+        if targets:
+            for r in _rows(self.call("schedule/peo", params, body=[c.id for c in targets])):
+                load[(str(r.get("course_id")), str(r.get("group_id")))] = r
         out = []
         for c in targets:
             mine = {g.id: g for g in c.groups}
@@ -791,12 +844,14 @@ class Electives:
                 gid = str(row.get("group_id") or "")
                 if gid not in groups:
                     own = mine.get(gid)
+                    now = load.get((c.id, gid), {})
                     groups[gid] = ScheduleGroup(
                         id=gid,
                         name=_str(row.get("group_name")),
                         type=_str(row.get("group_type")),
-                        quota=_int(row.get("group_quota")),
-                        waiting=_int(row.get("waiting")),
+                        quota=_int(now.get("group_quota", row.get("group_quota"))),
+                        filled=_int(now.get("group_filled")),
+                        waiting=_int(now.get("waiting", row.get("waiting"))),
                         mine=own is not None,
                         status=(own.status if own else None) or _str(row.get("enroll_status_name")),
                     )
@@ -833,15 +888,32 @@ class Electives:
             self._post_disciplines(op, body, wait=i > 0)
         return write.model_copy(update={"sent": True})
 
-    def apply(self, course_ids: list[str] | str, *, op_id: str | None = None, dry_run: bool = False) -> ElectivesWrite:
-        """Apply for courses: from the факультативы catalog (tab 3) or from МагоЛего (the plan's pool slot).
-        Refuses a course that already has a live request, a МагоЛего course with no free places and more than
-        10 requests in processing. In wave 2 an accepted course still needs `choose_schedule` the same day,
-        otherwise the site cancels the request."""
+    def apply(
+        self,
+        course_ids: list[str] | str,
+        *,
+        tab_id: int | None = None,
+        minor_slot: str | None = None,
+        minor_parent: str | int | None = None,
+        op_id: str | None = None,
+        dry_run: bool = False,
+    ) -> ElectivesWrite:
+        """Apply for courses from any catalog: the tabs of `catalog` (по выбору, факультативы, английский,
+        дополнительные), МагоЛего (the plan's pool slot) or a minor slot. Refuses a course that already has a
+        live request, a МагоЛего or minor course with no free places and more than 10 requests in processing.
+        In wave 2 an accepted course still needs `choose_schedule` the same day, otherwise the site cancels it.
+
+        Args:
+            tab_id: look only in this catalog tab; by default tabs 3, 1, 6, 5, 2, 4 are searched in turn.
+            minor_slot: a minor slot ``id`` from `minor_plan`, to apply for its courses (with ``minor_parent``).
+            minor_parent: the slot's ``id_sp`` from `minor_plan`.
+        """
         op = self.resolve_op(op_id)
         ids = list(dict.fromkeys([course_ids] if isinstance(course_ids, str) else course_ids))
         if not ids:
             raise ValueError("no courses given")
+        if minor_slot and minor_parent in (None, ""):
+            raise ValueError("minor_slot needs minor_parent (the slot's id_sp from minor_plan)")
         mine = {c.id: c for c in self.courses(op).courses}
         for cid in ids:
             c = mine.get(cid)
@@ -850,39 +922,41 @@ class Electives:
         pending = sum(1 for c in mine.values() if c.status in _PENDING)
         if pending + len(ids) > _MAX_PENDING:
             raise ValueError(f"at most {_MAX_PENDING} requests may be in processing; {pending} already are")
-        catalog = {c.id: c for c in self.catalog(3, op).courses}
-        pool: dict[str, CatalogCourse] = {}
-        parent: int | str | None = None
-        if any(cid not in catalog for cid in ids):
+        found: dict[str, tuple[CatalogCourse, int, Any]] = {}
+
+        def take(courses: list[CatalogCourse], tab: int, parent: Any, pool: bool) -> None:
+            for c in courses:
+                if c.id in ids and c.id not in found:
+                    if pool and c.places is not None and c.places <= 0:
+                        raise ValueError(f"{c.name or c.id}: no free places")
+                    found[c.id] = (c, tab, parent)
+
+        for tab in [int(tab_id)] if tab_id is not None else _APPLY_TABS:
+            if len(found) == len(ids):
+                break
+            take(self.catalog(tab, op).courses, tab, None, False)
+        if len(found) < len(ids) and tab_id is None:
             slot = next((s for s in self.study_plan(op).sections if s.pool and s.course_id), None)
             if slot is not None:
-                pool = {c.id: c for c in self.magolego(slot.course_id, op).courses}
-                parent = slot.id
-        names: list[str] = []
-        free: list[str] = []
-        lego: list[str] = []
-        for cid in ids:
-            if cid in catalog:
-                free.append(cid)
-                names.append(catalog[cid].name or cid)
-            elif cid in pool:
-                places = pool[cid].places
-                if places is not None and places <= 0:
-                    raise ValueError(f"{pool[cid].name or cid}: no free places")
-                lego.append(cid)
-                names.append(pool[cid].name or cid)
-            else:
-                raise ValueError(f"{cid} is neither in the факультативы catalog nor in МагоЛего for this plan")
+                take(self.magolego(slot.course_id, op).courses, _MAGOLEGO_TAB, slot.id, True)
+        if len(found) < len(ids) and minor_slot:
+            take(self.minor(minor_slot, op).courses, _MINOR_TAB, minor_parent, True)
+        missing = [cid for cid in ids if cid not in found]
+        if missing:
+            where = f"catalog tab {tab_id}" if tab_id is not None else "any catalog tab, МагоЛего or the minor"
+            raise ValueError(f"not on offer in {where}: {', '.join(missing)}")
         requests: list[dict[str, Any]] = []
-        if free:
-            requests.append({"result": [{"id": cid, "deselected": False} for cid in free], "tab_id": 3})
-        if lego:
-            body: dict[str, Any] = {"result": [{"id": cid, "deselected": False} for cid in lego]}
-            body.update({"tab_id": _MAGOLEGO_TAB, "parent_id": parent})
+        for tab, parent in dict.fromkeys((t, p) for _, t, p in found.values()):
+            body: dict[str, Any] = {
+                "result": [{"id": cid, "deselected": False} for cid in ids if found[cid][1:] == (tab, parent)],
+                "tab_id": tab,
+            }
+            if tab in (_MAGOLEGO_TAB, _MINOR_TAB):
+                body["parent_id"] = parent
             requests.append(body)
         write = ElectivesWrite(
             action="apply",
-            courses=names,
+            courses=[found[cid][0].name or cid for cid in ids],
             sent=False,
             requests=requests,
             note="status goes 'Заявка в обработке' -> 'Принята' or 'Отменена.Нет мест' within an hour; then choose "

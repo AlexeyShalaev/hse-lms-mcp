@@ -201,12 +201,13 @@ is never retried in the process (`LoginError`); a second factor stops the login 
 | `campaign` | `op_id=None` | `CampaignInfo(stage, wave, campaign, ed_year, ...)` |
 | `courses` | `op_id=None` | `ElectiveCourses(courses: list[ElectiveCourse])`; `status` is the request status text, `None` = not requested |
 | `study_plan` | `op_id=None` | `StudyPlan(sections: list[PlanSection])`, a tree by `parent_id`; `kind` is `section` or `course` (with `course_id`, `modules`, `type`) |
-| `catalog` | `tab_id=3, op_id=None` | `ElectiveCatalog(courses: list[CatalogCourse])` from `disciplines2`; tab 3 = факультативы; `modules`, `paid`, `min_grade`, `campus` |
+| `catalog` | `tab_id=3, op_id=None` | `ElectiveCatalog(courses: list[CatalogCourse])` from `disciplines2` + `disciplines2_q` (`places`); tabs 1 по выбору, 3 факультативы, 5 английский, 6 дополнительные (`CATALOG_TABS`) |
 | `magolego` | `slot_id=None, op_id=None` | `ElectiveCatalog` from `getcourses_other_plans?v_course_id=<slot>` + quotas (`places`); the slot is the plan node with `pool=True`; wave 2 only |
+| `minor_plan` / `minor` | `op_id=None` / `slot_id, op_id=None` | raw minor plan (`selectedminor_o`, `tree_minor`, `myplan2_m_q`) / `ElectiveCatalog` of a minor slot (tab 8); unverified live (no minor on the test account) |
 | `request_history` | `op_id=None` | `list[dict]` as returned, each with `kind` = `course` or `group` |
-| `schedule` | `proposal_id=None, op_id=None` | `list[CourseSchedule(groups: list[ScheduleGroup(id, name, type, quota, mine, status, classes)])]`; `mine` = the student's group |
+| `schedule` | `proposal_id=None, op_id=None` | `list[CourseSchedule(groups: list[ScheduleGroup(id, name, type, quota, filled, waiting, mine, status, classes)])]`; `mine` = the student's group; quota/filled from `POST schedule/peo` |
 | `login` | `password_prompt=None` | `ElectivesUser`; logs in via ADFS and saves the token |
-| `apply` | `course_ids, op_id=None, dry_run=False` | `ElectivesWrite`; `POST /hse/disciplines {result:[{id, deselected:false}], tab_id:3}` or `tab_id:7, parent_id:<slot id_sp>` for МагоЛего |
+| `apply` | `course_ids, tab_id=None, minor_slot=None, minor_parent=None, op_id=None, dry_run=False` | `ElectivesWrite`; one `POST /hse/disciplines {result:[{id, deselected:false}], tab_id}` per tab (searched 3, 1, 6, 5, 2, 4), `tab_id:7, parent_id:<slot id_sp>` for МагоЛего, `tab_id:8, parent_id` for a minor slot |
 | `choose_schedule` | `course_id, group_ids=None, op_id=None, dry_run=False` | `ElectivesWrite`; one group per group type; previously held groups go with `deselected:true` |
 | `withdraw` | `course_ids, op_id=None, dry_run=False` | `ElectivesWrite`; `{id, deselected:true, groups:[{group_id, deselected:true}]}` |
 
@@ -218,6 +219,7 @@ serves a stub page and calls raise `ServiceUnavailableError`.
 
 MCP tools: `electives_whoami`, `electives_list_operations`, `electives_get_campaign`,
 `electives_list_courses`, `electives_get_study_plan`, `electives_list_catalog`, `electives_list_magolego`,
+`electives_get_minor`,
 `electives_get_request_history`,
 `electives_get_schedule`, and the destructive `electives_apply`, `electives_choose_schedule`, `electives_withdraw`
 (all three take `dry_run`).
