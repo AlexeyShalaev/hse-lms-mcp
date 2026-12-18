@@ -33,8 +33,10 @@ forum posts, file downloads. It can submit files to an assignment when writes ar
 explicitly enabled. `Sop` covers the student evaluation of teaching (СОП) at
 `https://lms.hse.ru/rt` with the same SSO session, and `ServiceDesk` covers the user's requests on the HSE
 service desk `https://pmo.hse.ru` (Jira Service Management): reading, and filing a request, commenting, attaching
-files, customer transitions and approvals, each with `dry_run`; and `Lk` reads the personal cabinet
-`https://lk.hse.ru` (timetable, programmes, scholarships, notifications, the unified list of requests) read-only.
+files, customer transitions and approvals, each with `dry_run`; and `Lk` covers the personal cabinet
+`https://lk.hse.ru` (timetable, programmes, scholarships, notifications, announcements, the unified list of
+requests, the service catalog and the fields of its request forms, the staff and unit directory, FAQ) with a few
+small writes (mark read, contacts, favourite services, feedback to the cabinet team).
 Separately, `Electives` reads the same user's course selection system (`https://courseselect.hse.ru`, alias
 `smartway.hse.ru`), including applying, choosing the schedule and withdrawing, and `Vkr` searches the public
 catalog of graduation theses (`https://www.hse.ru/edu/vkr/`, no login), and `Ruz` reads the public class timetable of
@@ -127,7 +129,9 @@ Every MCP tool is on by default. `HSE_LMS_DISABLED_TOOLS` / `--disable-tools` (c
 `fnmatch` globs) removes tools, `HSE_LMS_READ_ONLY=1` / `--read-only` removes every destructive one
 (`submit_assignment`, `sop_submit`, `electives_apply`, `electives_choose_schedule`, `electives_withdraw`,
 `servicedesk_create_request`, `servicedesk_add_comment`, `servicedesk_add_attachments`,
-`servicedesk_transition_request`, `servicedesk_answer_approval`);
+`servicedesk_transition_request`, `servicedesk_answer_approval` and the `lk_*` writes:
+`lk_mark_notification_read`, `lk_mark_announcement_read`, `lk_add_contact`, `lk_remove_contact`,
+`lk_add_favorite_service`, `lk_remove_favorite_service`, `lk_send_feedback`);
 `HSE_LMS_ALLOW_SUBMIT=0` and `HSE_LMS_ALLOW_SOP_SUBMIT=0` still work. `build_server(disabled_tools=...,
 read_only=...)` does the same in code.
 
@@ -208,11 +212,43 @@ token is kept in `lk.json` next to `session.json` (mode 600) while valid; a 401 
 | `news` | `limit=15` | `list[LkNews(title, url, day)]` |
 | `claims`, `tasks` | `limit=100` | `list[LkClaim(number, title, service, state, active, created, updated, system, url, extra)]` |
 | `sections` | `include_dpo=False` | `list[LkSection(id, name, url, widgets)]` |
-| `get` | `path, params=None` | raw JSON of `GET lk.hse.ru/api/<path>` |
+| `next_classes` | | `list[LkLesson]` of the nearest day with classes |
+| `unread_count` | | `int` |
+| `important_notifications` | | `list[LkNotification]`, the block on top of the main page |
+| `announcements` | `unread_only=False, limit=20` | `LkAnnouncements(total, items: LkAnnouncement(id, title, summary, text, links, source, category, important, pinned, read, published))` |
+| `news_item` | `url` (a `news` url without `://`) | `LkNewsItem(title, day, tags, text, links, picture)` |
+| `contacts` | | `list[LkPerson]` |
+| `staff` | `query=None, unit_id=None, limit=10, offset=0` | `LkPeople(total, items: LkPerson(id, name, email, phone_work, phone_internal, city, address, room, positions, in_contacts))` |
+| `person` | `user_id=None, email=None` | `LkPerson` with `positions[].chief` |
+| `units` / `unit_tree` / `search_units` | `parent_id=None` / `unit_id` / `query` | `list[LkUnit(id, name, code, sub_units, staff, parents, children)]` |
+| `services` | `folder=None` (a folder's `folder` value) | `LkCatalog(folder, breadcrumbs, items: LkService(id, name, description, kind, url, folder, path, form_slug, form_type, external, favorite, custom))` |
+| `search_services` | `query, limit=20` | `list[LkService]` |
+| `my_services` / `popular_services` | — / `ranking="global"\|"personal", limit=16` | `list[LkService]` |
+| `claim_form` | `service` (slug or `/student-service/<slug>?components=<type>`), `form_type=None, all_fields=False` | `LkClaimForm(slug, form_type, fields: LkFormField(name, title, component, required, options, file, hidden, prefilled, depends_on, for_type), total_fields, allowed, limit, note)` |
+| `faq` / `search_faq` | `category=None` / `query` | `LkFaq(category, breadcrumbs, categories, items)` / `list[LkFaqItem]` |
+| `mark_notification_read` | `notification_id, *, dry_run=False` | `LkWrite(action, target, sent, method, path, params, body, note)` |
+| `mark_announcement_read` | `announcement_id, read=True, *, dry_run=False` | `LkWrite` |
+| `add_contact` / `remove_contact` | `user_id, *, dry_run=False` | `LkWrite` |
+| `add_favorite_service` / `remove_favorite_service` | `service_id, *, dry_run=False` | `LkWrite` |
+| `send_feedback` | `text, *, topic="elk"\|"postgraduate", dry_run=False` | `LkWrite`; signed with the user's name and e-mail |
+| `get` | `path, params=None` | raw JSON of `GET lk.hse.ru/api/<path>` (a path starting with `/` is from the site root) |
 
-Never wrap `get-disease`, `get-profile` or the login history; `claims`/`tasks` always use the token's own e-mail.
-MCP tools: `lk_get_profile`, `lk_get_schedule`, `lk_list_grants`, `lk_list_notifications`, `lk_list_news`,
-`lk_list_claims`, `lk_list_tasks`, `lk_list_sections`, all read-only.
+Request forms are read, never filed: one formily form (e.g. `student-service-first`) serves dozens of request
+types (`components`), and browser scripts show, hide and fill its fields from HR/student data and upload files to
+S3. `for_type` is a static hint (the field does not depend on the type, or its script names it); `prefilled` means
+a script sets the value. Point the user to `note` (the browser link) to file it.
+
+Never wrap `get-disease`/`set-disease`, `get-body-check-*`, `*psychologist*`, the sensitive fields of
+`get-profile`, `get-action-history-*`, phone/e-mail/PEP/password/registration/SMS-code endpoints, `*gph*` and
+`sign-gph-doc-*`, `impersonate`, `set-learners`, `/dpo/*`. `claims`/`tasks` always use the token's own e-mail.
+`LkPerson` drops birth date, gender, mobile phone and personal e-mail.
+MCP tools (read): `lk_get_profile`, `lk_get_schedule`, `lk_get_next_classes`, `lk_list_grants`,
+`lk_list_notifications`, `lk_list_important_notifications`, `lk_list_announcements`, `lk_list_news`,
+`lk_get_news_item`, `lk_list_claims`, `lk_list_tasks`, `lk_list_sections`, `lk_list_contacts`, `lk_search_staff`,
+`lk_get_person`, `lk_list_units`, `lk_get_unit_tree`, `lk_list_services`, `lk_search_services`,
+`lk_get_claim_form`, `lk_get_faq`, `lk_search_faq`. Writes (SUBMIT annotation, all with `dry_run`):
+`lk_mark_notification_read`, `lk_mark_announcement_read`, `lk_add_contact`, `lk_remove_contact`,
+`lk_add_favorite_service`, `lk_remove_favorite_service`, `lk_send_feedback`.
 
 ### Course selection (`Electives`)
 
@@ -377,7 +413,7 @@ files, no files to submit.
 | [Client setup](guide/clients.md) | MCP config for Claude Code, Claude Desktop, Codex, OpenCode, oh-my-pi, Cursor, VS Code, Zed, Gemini CLI |
 | [Configuration](guide/configuration.md) | credentials order, environment variables, files on disk |
 | [Service desk](guide/servicedesk.md) | requests on pmo.hse.ru: CLI, SDK, MCP tools |
-| [Personal cabinet](guide/lk.md) | timetable, scholarships, notifications, requests on lk.hse.ru |
+| [Personal cabinet](guide/lk.md) | lk.hse.ru: timetable, notifications, requests, services and request forms, staff, FAQ, small writes |
 | [Teaching evaluation](guide/sop.md) | СОП on lms.hse.ru: login chain, CLI, SDK, MCP tools |
 | [Course selection](guide/electives.md) | reading courseselect.hse.ru: token, CLI, SDK, MCP tools |
 | [Theses catalog](guide/vkr.md) | public catalog of graduation theses www.hse.ru/edu/vkr: CLI, SDK, MCP tools |

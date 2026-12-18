@@ -42,6 +42,13 @@ WRITE_TOOLS = {
     "servicedesk_add_attachments",
     "servicedesk_transition_request",
     "servicedesk_answer_approval",
+    "lk_mark_notification_read",
+    "lk_mark_announcement_read",
+    "lk_add_contact",
+    "lk_remove_contact",
+    "lk_add_favorite_service",
+    "lk_remove_favorite_service",
+    "lk_send_feedback",
 }
 
 

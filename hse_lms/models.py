@@ -381,6 +381,176 @@ class LkSection(BaseModel):
     widgets: list[str] = Field(default_factory=list)
 
 
+class LkAnnouncement(BaseModel):
+    """An announcement (объявление) addressed to the user's audience."""
+
+    id: int
+    title: str = ""
+    summary: str = ""
+    text: str = Field(default="", description="Plain text")
+    links: list[str] = Field(default_factory=list, description="Links in the text and buttons, 'label: url'")
+    source: str | None = Field(default=None, description="Who published it")
+    category: str | None = None
+    important: bool = False
+    pinned: bool = Field(default=False, description="Pinned announcements cannot be marked as read")
+    read: bool = False
+    published: datetime | None = None
+
+
+class LkAnnouncements(BaseModel):
+    total: int = Field(description="All announcements the site reports")
+    items: list[LkAnnouncement] = Field(default_factory=list)
+
+
+class LkNewsItem(BaseModel):
+    """A news item published inside the cabinet (not on www.hse.ru)."""
+
+    title: str = ""
+    day: date | None = None
+    tags: list[str] = Field(default_factory=list)
+    text: str = Field(default="", description="Plain text")
+    links: list[str] = Field(default_factory=list)
+    picture: str | None = None
+
+
+class LkPosition(BaseModel):
+    unit: str | None = None
+    unit_id: int | None = None
+    position: str | None = None
+    main: bool | None = None
+    acting: bool = Field(default=False, description="Temporarily performs the duties (исполнение обязанностей)")
+    chief: str | None = Field(default=None, description="Head of the unit, when the site says")
+
+
+class LkPerson(BaseModel):
+    """A university employee from the directory. Work contacts only: no birth date, mobile or personal e-mail."""
+
+    id: int | None = Field(default=None, description="user_id for lk_get_person and contacts")
+    name: str = ""
+    email: str | None = None
+    phone_work: str | None = None
+    phone_internal: str | None = None
+    city: str | None = None
+    address: str | None = None
+    room: str | None = None
+    positions: list[LkPosition] = Field(default_factory=list)
+    in_contacts: bool | None = Field(default=None, description="The person is in the user's contacts")
+
+
+class LkPeople(BaseModel):
+    total: int = Field(description="All matches; page with offset")
+    items: list[LkPerson] = Field(default_factory=list)
+
+
+class LkUnit(BaseModel):
+    """A unit (подразделение) of the university."""
+
+    id: int
+    name: str = ""
+    code: str | None = None
+    sub_units: int | None = Field(default=None, description="How many units are directly inside")
+    staff: int | None = Field(default=None, description="How many employees")
+    parents: list[str] = Field(default_factory=list, description="Names of the units above it, top first")
+    children: list[LkUnit] = Field(default_factory=list, description="Units inside, when the call returns them")
+
+
+class LkService(BaseModel):
+    """An entry of the service catalog: a folder or a service (form, link, mail)."""
+
+    id: int | None = None
+    name: str = ""
+    description: str | None = None
+    kind: str | None = Field(default=None, description="folder or service")
+    url: str | None = Field(default=None, description="What the site opens; relative paths are on lk.hse.ru")
+    folder: str | None = Field(default=None, description="For a folder: the value to pass to lk_list_services")
+    path: str | None = Field(default=None, description="Folders the entry is in")
+    form_slug: str | None = Field(default=None, description="A request form of the cabinet: pass to lk_get_claim_form")
+    form_type: str | None = Field(default=None, description="Request type inside the form ('components')")
+    external: bool = Field(default=False, description="Opens another site (pmo.hse.ru, a mailto link, ...)")
+    favorite: bool | None = Field(default=None, description="In the user's favourite services")
+    custom: bool = Field(default=False, description="A link the user added to the services widget")
+
+
+class LkCatalog(BaseModel):
+    folder: str | None = Field(default=None, description="None for the top of the catalog")
+    breadcrumbs: list[str] = Field(default_factory=list)
+    items: list[LkService] = Field(default_factory=list)
+
+
+class LkFormOption(BaseModel):
+    value: str
+    label: str
+
+
+class LkFormField(BaseModel):
+    """A field of a request form. The site shows, hides and fills fields with scripts that are not run here."""
+
+    name: str
+    title: str = ""
+    title_en: str | None = None
+    component: str | None = Field(default=None, description="Input, Select, DatePicker, UploadElkS3 (files), ...")
+    type: str | None = None
+    required: bool = False
+    description: str | None = None
+    options: list[LkFormOption] = Field(default_factory=list)
+    file: bool = Field(default=False, description="An attachment")
+    hidden: bool = Field(default=False, description="Never shown to the user")
+    prefilled: bool = Field(default=False, description="The site fills it from the user's data")
+    depends_on: list[str] = Field(default_factory=list, description="Fields whose values change this one")
+    for_type: bool | None = Field(
+        default=None, description="Part of the requested form_type: does not depend on it, or its logic names it"
+    )
+
+
+class LkClaimForm(BaseModel):
+    """A request form (заявка) of the cabinet with its fields. Reading it sends nothing."""
+
+    slug: str
+    form_type: str | None = None
+    fields: list[LkFormField] = Field(default_factory=list)
+    total_fields: int = Field(description="Fields in the whole form, before filtering by form_type")
+    allowed: bool | None = Field(
+        default=None, description="False: the site refuses a new request of this type now (limit reached, closed)"
+    )
+    limit: str | None = Field(default=None, description="What the site says about the limit of such requests")
+    note: str | None = None
+
+
+class LkFaqItem(BaseModel):
+    id: int | None = None
+    question: str = ""
+    answer: str = Field(default="", description="Plain text")
+    links: list[str] = Field(default_factory=list)
+    category: str | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class LkFaqCategory(BaseModel):
+    url: str = Field(description="Pass to lk_get_faq; an https link opens another site")
+    title: str = ""
+    description: str | None = None
+
+
+class LkFaq(BaseModel):
+    category: str | None = None
+    breadcrumbs: list[str] = Field(default_factory=list)
+    categories: list[LkFaqCategory] = Field(default_factory=list)
+    items: list[LkFaqItem] = Field(default_factory=list)
+
+
+class LkWrite(BaseModel):
+    """What a write call sent (or, with ``dry_run``, would send) to lk.hse.ru."""
+
+    action: str
+    target: str = Field(description="What the call is about, in words")
+    sent: bool = Field(description="False for a dry run: nothing was sent")
+    method: str
+    path: str = Field(description="Under https://lk.hse.ru/api/")
+    params: dict[str, Any] = Field(default_factory=dict)
+    body: dict[str, Any] = Field(default_factory=dict)
+    note: str | None = None
+
+
 # ---------------------------------------------------------------- electives (courseselect.hse.ru)
 
 
