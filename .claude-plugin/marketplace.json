@@ -1,0 +1,18 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "hse-lms-mcp",
+  "description": "Plugins for HSE University study systems (unofficial)",
+  "owner": {
+    "name": "Alexey Shalaev",
+    "url": "https://github.com/AlexeyShalaev"
+  },
+  "plugins": [
+    {
+      "name": "hse-lms",
+      "source": "./plugins/hse-lms",
+      "description": "HSE SmartLMS, personal cabinet, course selection and more, through a local MCP server",
+      "category": "productivity",
+      "homepage": "https://alexeyshalaev.github.io/hse-lms-mcp/"
+    }
+  ]
+}

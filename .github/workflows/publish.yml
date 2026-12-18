@@ -157,6 +157,30 @@ jobs:
       # already on the index instead of failing on it.
       - run: uv publish --check-url https://pypi.org/simple/hse-lms-mcp/
 
+  # The Claude Desktop extension pins the version just uploaded to PyPI, so it waits for that upload.
+  mcpb:
+    name: Attach the Claude Desktop extension
+    needs: [check, publish]
+    if: needs.check.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # upload release assets
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check.outputs.sha }}
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --group dev --all-extras
+      - run: uv run python scripts/build_mcpb.py --pack
+      # Two names: hse-lms-<version>.mcpb, and hse-lms.mcpb for the releases/latest/download link in the docs.
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          cp dist/hse-lms-*.mcpb dist/hse-lms.mcpb
+          gh release upload "$TAG" dist/hse-lms-*.mcpb dist/hse-lms.mcpb --clobber
+
   image:
     name: Build and publish the Docker image
     needs: check

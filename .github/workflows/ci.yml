@@ -56,6 +56,17 @@ jobs:
           set -e
           test $STATUS -eq 0 -o $STATUS -eq 5
 
+  plugins:
+    name: Plugin bundles
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --group dev --all-extras
+      # Writes the Claude Desktop bundle from the Claude Code manifest, validates and packs it with the mcpb CLI.
+      - run: uv run python scripts/build_mcpb.py --pack
+
   # Sentinel job — the single required status check in the master ruleset. A job
   # counts only when it succeeded: "skipped" means the work did not happen. A job
   # skipped by design (one that runs on pull requests only, say) goes in MAY_SKIP
@@ -63,7 +74,7 @@ jobs:
   all-checks-passed:
     name: All checks passed
     if: always()
-    needs: [lint, test-unit, test-integration]
+    needs: [lint, test-unit, test-integration, plugins]
     runs-on: ubuntu-latest
     steps:
       - name: Check all jobs succeeded

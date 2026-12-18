@@ -1,0 +1,20 @@
+{
+  "name": "hse-lms-mcp",
+  "interface": {
+    "displayName": "HSE LMS (unofficial)"
+  },
+  "plugins": [
+    {
+      "name": "hse-lms",
+      "source": {
+        "source": "local",
+        "path": "./plugins/hse-lms"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

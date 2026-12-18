@@ -41,6 +41,21 @@ claude mcp add hse-lms -- uvx hse-lms-mcp
 
 И спросить агента: «какие у меня дедлайны на этой неделе и что уже сдано?»
 
+### Плагин для Claude Code, Claude Desktop и Codex
+
+Сервер работает на вашем компьютере, хостить ничего не нужно. Нужен только [uv](https://docs.astral.sh/uv/).
+
+| Приложение | Как поставить |
+|---|---|
+| Claude Code | `/plugin marketplace add AlexeyShalaev/hse-lms-mcp`, затем `/plugin install hse-lms@hse-lms-mcp` |
+| Claude Desktop | скачать [hse-lms.mcpb](https://github.com/AlexeyShalaev/hse-lms-mcp/releases/latest/download/hse-lms.mcpb) и открыть его, или Settings → Extensions → Install Extension |
+| Codex | `codex plugin marketplace add AlexeyShalaev/hse-lms-mcp`, затем включить `hse-lms` в списке плагинов |
+
+Логин и пароль плагин спросит при установке (Codex берёт их из `hse-lms login --setup`). Подробно:
+[Плагины](https://alexeyshalaev.github.io/hse-lms-mcp/guide/plugins/).
+
+Или подключить сервер вручную:
+
 | Клиент | Как подключить |
 |---|---|
 | Claude Code | `claude mcp add --scope user --transport stdio hse-lms -- uvx hse-lms-mcp` |
@@ -115,6 +130,7 @@ with Lms() as lms:  # или Lms(cookie="..."), Lms(username="...", password="..
 
 - [Для ИИ-агентов](https://alexeyshalaev.github.io/hse-lms-mcp/agents/): вся библиотека на одной странице
 - [Быстрый старт](https://alexeyshalaev.github.io/hse-lms-mcp/guide/quickstart/)
+- [Плагины для Claude и Codex](https://alexeyshalaev.github.io/hse-lms-mcp/guide/plugins/): установка в один шаг
 - [Подключение к ИИ-клиентам](https://alexeyshalaev.github.io/hse-lms-mcp/guide/clients/): Claude Code, Codex, OpenCode, oh-my-pi, Cursor, VS Code, Zed, Gemini CLI
 - [Настройка](https://alexeyshalaev.github.io/hse-lms-mcp/guide/configuration/): учётные данные, переменные, файлы
 - [Свой сервер и сдача заданий](https://alexeyshalaev.github.io/hse-lms-mcp/guide/advanced/)
@@ -125,6 +141,7 @@ with Lms() as lms:  # или Lms(cookie="..."), Lms(username="...", password="..
 - [Каталог ВКР](https://alexeyshalaev.github.io/hse-lms-mcp/guide/vkr/): www.hse.ru/edu/vkr, без входа
 - [Расписание РУЗ](https://alexeyshalaev.github.io/hse-lms-mcp/guide/ruz/): любая группа или преподаватель, без входа
 - [API](https://alexeyshalaev.github.io/hse-lms-mcp/reference/)
+- [Конфиденциальность](https://alexeyshalaev.github.io/hse-lms-mcp/privacy/): какие данные куда уходят
 
 ## Разработка
 

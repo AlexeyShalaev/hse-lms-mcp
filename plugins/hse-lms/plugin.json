@@ -1,0 +1,40 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "hse-lms",
+  "version": "0.9.0",
+  "description": "Unofficial MCP server for HSE University study systems: SmartLMS (edu.hse.ru) courses, deadlines, grades, files and submissions, the personal cabinet (lk.hse.ru), course selection, the service desk, teaching evaluation, the theses catalog and the class timetable. Runs on your computer through uvx; your login and password never leave it except to sign in to HSE.",
+  "author": {
+    "name": "Alexey Shalaev",
+    "url": "https://github.com/AlexeyShalaev"
+  },
+  "homepage": "https://alexeyshalaev.github.io/hse-lms-mcp/",
+  "repository": "https://github.com/AlexeyShalaev/hse-lms-mcp",
+  "license": "Apache-2.0",
+  "keywords": [
+    "hse",
+    "hse-university",
+    "moodle",
+    "smartlms",
+    "lms",
+    "deadlines",
+    "courseselect",
+    "mcp"
+  ],
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "interface": {
+        "displayName": "HSE LMS (unofficial)",
+        "shortDescription": "Deadlines, grades, courses and requests of HSE University",
+        "longDescription": "Unofficial MCP server for HSE University study systems: SmartLMS (edu.hse.ru) courses, deadlines, grades, files and submissions, the personal cabinet (lk.hse.ru), course selection, the service desk, teaching evaluation, the theses catalog and the class timetable. Runs on your computer through uvx; your login and password never leave it except to sign in to HSE.",
+        "developerName": "Alexey Shalaev",
+        "category": "Productivity",
+        "websiteURL": "https://alexeyshalaev.github.io/hse-lms-mcp/",
+        "privacyPolicyURL": "https://alexeyshalaev.github.io/hse-lms-mcp/privacy/",
+        "brandColor": "#2B4C9C",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
+      }
+    }
+  }
+}

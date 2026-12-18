@@ -119,6 +119,8 @@ ignore = ["TRY003", "ANN401", "RUF012", "S104", "ANN204", "N802", "PERF401", "SI
 "tests/**/*.py" = ["S101", "S105", "S106", "S107", "RUF001"]
 # The command line talks to a person: printing is its job.
 "hse_lms/cli.py" = ["T201"]
+# A release tool run by CI: it prints what it built and calls the pinned mcpb CLI through npx.
+"scripts/build_mcpb.py" = ["T201", "S603", "S607"]
 
 [tool.ruff.format]
 quote-style = "double"

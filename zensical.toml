@@ -17,6 +17,7 @@ nav = [
     { "Для ИИ-агентов" = "agents.md" },
     { "Руководство" = [
         { "Быстрый старт" = "guide/quickstart.md" },
+        { "Плагины для Claude и Codex" = "guide/plugins.md" },
         { "Подключение к ИИ-клиентам" = "guide/clients.md" },
         { "Настройка" = "guide/configuration.md" },
         { "Свой сервер и сдача заданий" = "guide/advanced.md" },
@@ -29,6 +30,7 @@ nav = [
     ] },
     { "API" = "reference/index.md" },
     { "Изменения" = "changelog.md" },
+    { "Конфиденциальность" = "privacy.md" },
 ]
 
 [project.theme]
