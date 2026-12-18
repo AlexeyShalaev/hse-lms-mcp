@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.4.0...hse-lms-mcp-v0.5.0) (2026-12-18)
+
+
+### Features
+
+* **electives:** catalog of free electives (факультативы) ([#16](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/16)) ([aded1c1](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/aded1c12edd4859f981ab5612dee94883e4c07f7))
+
 ## [0.4.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.3.1...hse-lms-mcp-v0.4.0) (2026-12-18)
 
 
