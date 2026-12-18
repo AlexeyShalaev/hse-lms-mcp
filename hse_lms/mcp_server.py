@@ -44,6 +44,7 @@ from .models import (
     CourseSchedule,
     Deadline,
     Discussion,
+    ElectiveCatalog,
     ElectiveCourses,
     ElectivesUser,
     GradeItem,
@@ -428,6 +429,19 @@ def build_server(
         """The student's curriculum as a tree: sections, and inside them courses (kind=course) with credits,
         modules and the course id for electives_get_schedule."""
         return choice().study_plan(op_id)
+
+    @server.tool(annotations=READ)
+    @_explain
+    def electives_list_catalog(
+        tab_id: Annotated[int, Field(description="Catalog tab; 3 = факультативы (free electives)")] = 3,
+        op_id: Annotated[
+            str | None, Field(description="Selection operation id; only when the student has several")
+        ] = None,
+    ) -> ElectiveCatalog:
+        """Courses on offer in one catalog tab, by default the факультативы from the whole university: credits,
+        modules, campus, faculty, whether it is paid, the minimum grade. Pass a course id to
+        electives_get_schedule to see when it meets."""
+        return choice().catalog(tab_id, op_id)
 
     @server.tool(annotations=READ)
     @_explain

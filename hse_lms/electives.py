@@ -37,7 +37,9 @@ from .config import CredentialProvider, config_dir, private_write
 from .errors import LmsError, LoginError, ServiceUnavailableError, SessionExpiredError, UnsafeRedirectError
 from .models import (
     CampaignInfo,
+    CatalogCourse,
     CourseSchedule,
+    ElectiveCatalog,
     ElectiveCourse,
     ElectiveCourses,
     ElectiveGroup,
@@ -223,6 +225,63 @@ def _plan_node(s: dict[str, Any], levels: dict[Any, int]) -> PlanSection:
         modules=[m for m in range(1, 5) if _int(s.get(f"period{m}"))],
         lang=_str(s.get("lang")),
         url=_str(s.get("pud")),
+    )
+
+
+_CATALOG_KEYS = {
+    "id",
+    "name",
+    "credits",
+    "tab_id",
+    "tab",
+    "campus",
+    "faculty",
+    "department",
+    "lang_id",
+    "online",
+    "ed_form",
+    "modules",
+    "paid",
+    "ispaid",
+    "min_grade",
+    "max_count",
+    "aud_scope",
+    "enroll_status_name",
+    "pud",
+}
+
+
+def _modules(v: Any) -> list[int]:
+    """``{3,4}`` (a Postgres array as text), ``3-4`` or a list."""
+    if isinstance(v, list):
+        return sorted({m for m in (_int(x) for x in v) if m is not None})
+    nums = [int(x) for x in re.findall(r"\d", str(v or ""))]
+    if re.fullmatch(r"\s*\d\s*-\s*\d\s*", str(v or "")):
+        nums = list(range(nums[0], nums[1] + 1))
+    return sorted(set(nums))
+
+
+def _catalog_course(d: dict[str, Any]) -> CatalogCourse:
+    return CatalogCourse(
+        id=str(d["id"]),
+        name=_str(d.get("name")),
+        credits=_float(d.get("credits")),
+        tab_id=_int(d.get("tab_id")),
+        tab=_str(d.get("tab")),
+        campus=_str(d.get("campus")),
+        faculty=_str(d.get("faculty")),
+        department=_str(d.get("department")),
+        lang=_str(d.get("lang_id")),
+        format=_str(d.get("online")),
+        ed_form=_str(d.get("ed_form")),
+        modules=_modules(d.get("modules")),
+        paid=bool(_int(d.get("paid")) or _int(d.get("ispaid"))),
+        min_grade=_float(d.get("min_grade")),
+        max_count=_int(d.get("max_count")),
+        audience=_str(d.get("aud_scope")),
+        status=_str(d.get("enroll_status_name")),
+        url=_str(d.get("pud")),
+        extra=_clean(d, _CATALOG_KEYS),
     )
 
 
@@ -584,6 +643,22 @@ class Electives:
             courses=[_course(d) for d in merged.values()],
         )
 
+    def catalog(self, tab_id: int = 3, op_id: str | None = None) -> ElectiveCatalog:
+        """Courses on offer in one tab of the catalog (``disciplines2``). Tab 3 is "Факультативы": free
+        electives from the whole university, other faculties and campuses included."""
+        op = self.resolve_op(op_id)
+        d = self.call("disciplines2", {**self._params(op), "v_tab_id": str(int(tab_id))})
+        head = d if isinstance(d, dict) else {}
+        return ElectiveCatalog(
+            op_id=op,
+            tab_id=int(tab_id),
+            stage=_int(head.get("stage")),
+            wave=_int(head.get("wave")),
+            credits_required=head.get("credits_required"),
+            student_grade=head.get("student_grade"),
+            courses=[_catalog_course(r) for r in _rows(d) if r.get("id") is not None],
+        )
+
     def study_plan(self, op_id: str | None = None) -> StudyPlan:
         """Sections of the curriculum as a tree (``myplan2``): ``parent_id`` points to the parent section."""
         op = self.resolve_op(op_id)
@@ -629,7 +704,9 @@ class Electives:
         for c in targets:
             mine = {g.id: g for g in c.groups}
             groups: dict[str, ScheduleGroup] = {}
-            for row in _rows(self.call("schedule", {**params, "p_id": c.id})):
+            rows = _rows(self.call("schedule", {**params, "p_id": c.id}))
+            name = c.name or (_str(rows[0].get("name")) if rows else None)
+            for row in rows:
                 gid = str(row.get("group_id") or "")
                 if gid not in groups:
                     own = mine.get(gid)
@@ -646,5 +723,5 @@ class Electives:
             for g in groups.values():
                 g.classes.sort(key=lambda k: (k.day or date.max, k.begin or ""))
             ordered = sorted(groups.values(), key=lambda g: (not g.mine, g.type or "", g.name or ""))
-            out.append(CourseSchedule(course_id=c.id, name=c.name, status=c.status, groups=ordered))
+            out.append(CourseSchedule(course_id=c.id, name=name, status=c.status, groups=ordered))
         return out

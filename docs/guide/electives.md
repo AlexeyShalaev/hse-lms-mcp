@@ -2,7 +2,7 @@
 
 Кроме LMS пакет читает систему выбора курсов ВШЭ: [courseselect.hse.ru](https://courseselect.hse.ru), она же
 [smartway.hse.ru](https://smartway.hse.ru). Видно, какие курсы предлагают, статус ваших заявок, учебный план,
-историю заявок и расписание выбранных курсов.
+каталог факультативов, историю заявок и расписание любого курса по группам.
 
 Только чтение. Подать, отозвать или поменять заявку пакет не умеет, и это сделано нарочно: ошибочный вызов
 меняет запись на реальный курс.
@@ -53,10 +53,14 @@ hse-lms electives ops         # операции выбора: программ�
 hse-lms electives campaign    # этап и волна кампании
 hse-lms electives courses     # курсы с вашим статусом заявки; --all покажет и остальные
 hse-lms electives plan        # учебный план: разделы и курсы в них, кредиты, модули
+hse-lms electives catalog     # факультативы всего университета; --module 3 оставит курсы 3 модуля
 hse-lms electives history     # история статусов заявок
 hse-lms electives schedule    # расписание курсов с заявкой по группам; или schedule <id курса>
 hse-lms electives schedule --classes   # каждое занятие, а не сводка по группе
 ```
+
+В `catalog` у курсов из других кампусов указан кампус, платные помечены `PAID`, порог оценки показан как
+`min grade`. Расписание любого курса из каталога смотрится той же `schedule <id>`.
 
 В `schedule` звёздочкой отмечены ваши группы, остальные группы курса показаны как альтернативы: сводка даёт
 число занятий, даты и дни недели со временем, `places` показывает свободные места.
@@ -87,6 +91,7 @@ with Electives() as el:  # токен из env или electives.json, иначе
 | `campaign(op_id=None)` | `CampaignInfo`: `stage`, `wave`, `campaign`, курс обучения |
 | `courses(op_id=None)` | `ElectiveCourses`: курсы со статусом заявки, кредитами, модулями, группами |
 | `study_plan(op_id=None)` | `StudyPlan`: дерево плана (`parent_id`): разделы и курсы (`kind="course"`, модули, id курса) |
+| `catalog(tab_id=3, op_id=None)` | `ElectiveCatalog`: курсы вкладки каталога (3 = факультативы): кредиты, модули, кампус, `paid`, `min_grade` |
 | `request_history(op_id=None)` | `list[dict]`: изменения статусов заявок на курсы и группы |
 | `schedule(proposal_id=None, op_id=None)` | `list[CourseSchedule]`: группы курса (`mine`, места, статус) и их занятия |
 | `login()` | вход через ADFS сохранённым паролем, токен в `electives.json` |
@@ -97,7 +102,7 @@ with Electives() as el:  # токен из env или electives.json, иначе
 
 Инструменты появляются в том же сервере `hse-lms-mcp`, все только для чтения:
 `electives_whoami`, `electives_list_operations`, `electives_get_campaign`, `electives_list_courses`,
-`electives_get_study_plan`, `electives_get_request_history`, `electives_get_schedule`.
+`electives_get_study_plan`, `electives_list_catalog`, `electives_get_request_history`, `electives_get_schedule`.
 
 Сервер читает токен из `electives.json` при каждом вызове и при сохранённом пароле сам входит заново, когда
 токен истекает. После `hse-lms electives token` перезапускать его не нужно.

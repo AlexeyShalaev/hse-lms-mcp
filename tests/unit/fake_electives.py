@@ -103,6 +103,46 @@ MYPLAN = {
     },
     "credits_required": 12,
 }
+CATALOG = {
+    "stage": 1,
+    "wave": 2,
+    "result": True,
+    "credits_required": 0,
+    "student_grade": -1,
+    "data": [
+        {
+            "id": "cat-1",
+            "name": "Venture Capital",
+            "credits": 3,
+            "tab_id": 3,
+            "tab": "Факультативы",
+            "campus": "Москва",
+            "faculty": "Faculty of Economics",
+            "department": "School of Finance",
+            "lang_id": "Русский",
+            "online": "онлайн",
+            "ed_form": "без онлайн-курса",
+            "modules": "{3,4}",
+            "paid": 0,
+            "ispaid": 0,
+            "min_grade": 0,
+            "max_count": 105,
+            "aud_scope": "для всех",
+            "pud": "https://example.invalid/vc",
+            "ruz_exists": 1,
+        },
+        {
+            "id": "cat-2",
+            "name": "Paid Course",
+            "credits": 6,
+            "campus": "Пермь",
+            "modules": "4",
+            "ispaid": 1,
+            "min_grade": 7,
+        },
+        {"name": "no id"},
+    ],
+}
 HISTORY = [{"status": "Принята", "discipline_name": "Data Engineering", "token": "leak"}]
 
 
@@ -194,6 +234,7 @@ class FakeCourseSelect:
             "selected2_l": SELECTED_L,
             "selected2_o": SELECTED_O,
             "myplan2": MYPLAN,
+            "disciplines2": CATALOG if q.get("v_tab_id") == "3" else {"result": True, "data": []},
             "get_student_requests_status_change": HISTORY,
             "get_student_group_requests_status_change": [],
         }
