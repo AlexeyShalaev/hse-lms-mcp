@@ -4,8 +4,9 @@
 [smartway.hse.ru](https://smartway.hse.ru). Видно, какие курсы предлагают, статус ваших заявок, учебный план,
 каталог факультативов и МагоЛего, историю заявок и расписание любого курса по группам.
 
-Только чтение. Подать, отозвать или поменять заявку пакет не умеет, и это сделано нарочно: ошибочный вызов
-меняет запись на реальный курс.
+Пакет умеет и записывать: подать заявку на курс, выбрать к нему расписание и отозвать заявку. Это настоящие
+действия с вашей записью на курсы: места распределяются по времени подачи, отозванное место не держится.
+Поэтому каждый метод сначала сверяется с текущим состоянием, умеет `dry_run`, а CLI спрашивает подтверждение.
 
 !!! note "Между волнами сайт закрыт"
 
@@ -56,6 +57,10 @@ hse-lms electives plan        # учебный план: разделы и ку�
 hse-lms electives catalog     # факультативы всего университета; --module 3 оставит курсы 3 модуля
 hse-lms electives magolego --search данн --module 3 --free   # МагоЛего со свободными местами
 hse-lms electives history     # история статусов заявок
+hse-lms electives apply <id> [<id> ...]                 # подать заявку (спросит подтверждение)
+hse-lms electives choose-schedule <id> --group <группа>  # выбрать группы: по одной каждого типа
+hse-lms electives withdraw <id>                         # отозвать заявку вместе с группами
+# --dry-run покажет, что уйдёт на сайт, ничего не отправляя; --yes не спрашивает подтверждение
 hse-lms electives schedule    # расписание курсов с заявкой по группам; или schedule <id курса>
 hse-lms electives schedule --classes   # каждое занятие, а не сводка по группе
 ```
@@ -102,14 +107,33 @@ with Electives() as el:  # токен из env или electives.json, иначе
 | `schedule(proposal_id=None, op_id=None)` | `list[CourseSchedule]`: группы курса (`mine`, места, статус) и их занятия |
 | `login()` | вход через ADFS сохранённым паролем, токен в `electives.json` |
 | `save_token(token)` | сохраняет токен в `electives.json` |
-| `call(method, params)` | сырой ответ `GET /hse/<method>` |
+| `apply(course_ids, dry_run=False)` | `ElectivesWrite`: заявка на курсы из `catalog` или `magolego` |
+| `choose_schedule(course_id, group_ids=None, dry_run=False)` | `ElectivesWrite`: группы курса, по одной каждого типа |
+| `withdraw(course_ids, dry_run=False)` | `ElectivesWrite`: отзыв заявок вместе с группами |
+| `call(method, params, body=None)` | сырой ответ `GET /hse/<method>` (или `POST` с `body`) |
 
 ## MCP
 
-Инструменты появляются в том же сервере `hse-lms-mcp`, все только для чтения:
-`electives_whoami`, `electives_list_operations`, `electives_get_campaign`, `electives_list_courses`,
-`electives_get_study_plan`, `electives_list_catalog`, `electives_list_magolego`, `electives_get_request_history`,
-`electives_get_schedule`.
+Инструменты появляются в том же сервере `hse-lms-mcp`. Читают: `electives_whoami`, `electives_list_operations`,
+`electives_get_campaign`, `electives_list_courses`, `electives_get_study_plan`, `electives_list_catalog`,
+`electives_list_magolego`, `electives_get_request_history`, `electives_get_schedule`. Меняют: `electives_apply`,
+`electives_choose_schedule`, `electives_withdraw`, у всех есть `dry_run`. Меняющие включены по умолчанию,
+отключаются `HSE_LMS_DISABLED_TOOLS=electives_apply,...` или `HSE_LMS_READ_ONLY=1`.
+
+## Как устроена запись
+
+Все три действия идут одним вызовом сайта, `POST /hse/disciplines`, с разными телами:
+
+- **Заявка** на факультатив: `tab_id: 3`; на МагоЛего: `tab_id: 7` и `parent_id` слота плана. Сайт принимает
+  не больше 10 заявок в обработке и не чаще одной заявки в 30 секунд. Курс без свободных мест клиент не
+  отправляет, курс с живой заявкой тоже.
+- **Расписание**: выбирается, когда заявка «Принята». Нужна одна группа каждого типа (поток, семинар...).
+  Если у типа одна группа, клиент выберет её сам. Во второй волне заявка без расписания аннулируется в тот же
+  день.
+- **Отзыв** снимает курс и все его группы. Место не сохраняется: подать снова можно, только пока есть места.
+
+После любого действия статус сначала «Заявка в обработке», через несколько минут или до часа меняется.
+Проверяйте его через `courses`.
 
 Сервер читает токен из `electives.json` при каждом вызове и при сохранённом пароле сам входит заново, когда
 токен истекает. После `hse-lms electives token` перезапускать его не нужно.

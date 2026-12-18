@@ -53,9 +53,9 @@ Sop(allow_submit=True).submit(647, {"q[11]": "4", "c[21]": "Понятные л�
 
 ## MCP
 
-`sop_list_events` и `sop_get_form` есть всегда, только для чтения. `sop_submit` появляется только при
-`HSE_LMS_ALLOW_SOP_SUBMIT=1`. Вдобавок он требует `confirm=true`: агент должен сначала показать вам все ответы
-целиком.
+`sop_list_events` и `sop_get_form` только читают. `sop_submit` тоже включён по умолчанию, агент должен сначала
+показать вам все ответы целиком. Отключается `HSE_LMS_DISABLED_TOOLS=sop_submit`, `HSE_LMS_READ_ONLY=1` или
+`HSE_LMS_ALLOW_SOP_SUBMIT=0`.
 
 !!! warning "Ответы только ваши"
 

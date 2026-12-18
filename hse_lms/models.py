@@ -434,6 +434,16 @@ class ElectiveCatalog(BaseModel):
     courses: list[CatalogCourse] = Field(default_factory=list)
 
 
+class ElectivesWrite(BaseModel):
+    """What a write call sent (or, with ``dry_run``, would send) to courseselect.hse.ru."""
+
+    action: Literal["apply", "schedule", "withdraw"]
+    courses: list[str] = Field(description="Names (or ids) of the courses the call is about")
+    sent: bool = Field(description="False for a dry run: nothing was sent")
+    requests: list[dict[str, Any]] = Field(description="Bodies of POST /hse/disciplines, one per request")
+    note: str | None = Field(default=None, description="What happens next on the site")
+
+
 class PlanSection(BaseModel):
     """A node of the curriculum tree: a section, or a course inside one (``kind``)."""
 

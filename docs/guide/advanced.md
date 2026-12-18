@@ -26,13 +26,14 @@ HSE_LMS_MCP_TOKEN=... hse-lms-mcp --transport http --host 0.0.0.0 --port 8000
 
 ## Сдача заданий
 
-Запись в LMS включается явно:
+Сдача задания:
 
 - SDK: `Lms(allow_write=True).submit_assignment(cmid, ["report.pdf"])`;
 - CLI: `hse-lms submit <cmid> report.pdf` покажет задание и спросит подтверждение (`--yes` пропускает вопрос);
   `--replace` заменяет уже сданные файлы;
-- MCP: `HSE_LMS_ALLOW_SUBMIT=1` или `--allow-submit` добавляет инструмент `submit_assignment`. Для удалённого
-  сервера файлы передаются в base64 (`files: [{name, content_base64}]`), `replace: true` заменяет сданное.
+- MCP: инструмент `submit_assignment` включён по умолчанию; отключается `HSE_LMS_DISABLED_TOOLS=submit_assignment`,
+  `HSE_LMS_READ_ONLY=1` или `HSE_LMS_ALLOW_SUBMIT=0`. Для удалённого сервера файлы передаются в base64
+  (`files: [{name, content_base64}]`), `replace: true` заменяет сданное.
 
 Что происходит:
 

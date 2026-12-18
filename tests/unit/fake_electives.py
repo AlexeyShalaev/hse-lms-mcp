@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs
@@ -21,6 +22,7 @@ COURSE_A = "prop-a"
 COURSE_B = "prop-b"
 GROUP_A = "grp-a"
 GROUP_B = "grp-b"
+GROUP_C = "grp-c"
 SLOT = "slot-mago"
 
 USER = {
@@ -204,6 +206,7 @@ SCHEDULE = {
         _slot("2027.01.19", GROUP_A, "DE_G_1"),
         _slot("2027.01.12", GROUP_A, "DE_G_1", kind="Лекция"),
         _slot("2027.01.13", GROUP_B, "DE_G_2", quota=0),
+        _slot("2027.01.14", GROUP_C, "DE_G_3", quota=5),
     ]
 }
 REDIRECT = (
@@ -231,6 +234,8 @@ class FakeCourseSelect:
     exchange_cookie: bool = True
     logins: int = 0
     authed: bool = False
+    posted: list[dict[str, Any]] = field(default_factory=list)
+    post_reply: dict[str, Any] = field(default_factory=lambda: {"result": True, "data": None})
     calls: list[httpx.Request] = field(default_factory=list)
 
     def transport(self) -> httpx.MockTransport:
@@ -276,6 +281,9 @@ class FakeCourseSelect:
             "get_student_requests_status_change": HISTORY,
             "get_student_group_requests_status_change": [],
         }
+        if method == "disciplines" and req.method == "POST":
+            self.posted.append(json.loads(req.content))
+            return httpx.Response(200, json=self.post_reply)
         if method == "schedule":
             return httpx.Response(200, json=SCHEDULE if q.get("p_id") == COURSE_A else {"data": []})
         if method in bodies:

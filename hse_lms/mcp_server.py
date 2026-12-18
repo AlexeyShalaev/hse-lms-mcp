@@ -4,8 +4,10 @@ Local (stdio):   ``hse-lms-mcp``
 Remote (HTTP):   ``HSE_LMS_MCP_TOKEN=... hse-lms-mcp --transport http --host 0.0.0.0 --port 8000``
 
 Configuration comes from the environment: ``HSE_LMS_COOKIE``, ``HSE_LMS_USERNAME``, ``HSE_LMS_PASSWORD``
-(or ``HSE_LMS_PASSWORD_FILE``), ``HSE_LMS_HOME``, ``HSE_LMS_DOWNLOAD_DIR``, ``HSE_LMS_ALLOW_SUBMIT=1``,
-``HSE_LMS_MCP_TOKEN``, ``HSE_LMS_ALLOW_SOP_SUBMIT=1`` (filling the teaching evaluation);
+(or ``HSE_LMS_PASSWORD_FILE``), ``HSE_LMS_HOME``, ``HSE_LMS_DOWNLOAD_DIR``, ``HSE_LMS_MCP_TOKEN``.
+Every tool is on by default. ``HSE_LMS_DISABLED_TOOLS`` (comma-separated names or globs, e.g.
+``submit_assignment,electives_apply,sop_*``) switches tools off, ``HSE_LMS_READ_ONLY=1`` switches off every tool
+that changes something in HSE systems; ``HSE_LMS_ALLOW_SUBMIT=0`` / ``HSE_LMS_ALLOW_SOP_SUBMIT=0`` still work;
 for course selection ``HSE_LMS_ELECTIVES_TOKEN``, ``HSE_LMS_ELECTIVES_HOST``,
 ``HSE_LMS_ELECTIVES_OP`` (or a token saved with ``hse-lms electives login`` / ``token``; with a stored password
 the client logs in through ADFS by itself).
@@ -16,6 +18,7 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import fnmatch
 import functools
 import hmac
 import os
@@ -47,6 +50,7 @@ from .models import (
     ElectiveCatalog,
     ElectiveCourses,
     ElectivesUser,
+    ElectivesWrite,
     GradeItem,
     LkClaim,
     LkGrant,
@@ -77,22 +81,27 @@ Tools for the user's own account in HSE systems; most are SmartLMS (edu.hse.ru, 
 Typical flow: list_courses, then get_course(course_id), then get_module(cmid, type) for one activity.
 get_deadlines covers all courses at once; dates are in Europe/Moscow unless configured otherwise.
 cmid (course module id) comes from get_course or get_deadlines; it is the id= in /mod/<type>/view.php?id=.
-submit_assignment exists only when the server owner enabled writes; confirm with the user before calling it.
+Tools that change something (submit_assignment, sop_submit, electives_apply, electives_choose_schedule,
+electives_withdraw) act on the user's real record: confirm with the user right before each call, naming what will be
+sent. The server owner may have switched any tool off.
 sop_* tools cover the student evaluation of teaching (СОП, lms.hse.ru/rt), same HSE login. It is anonymous but
 mandatory and its results count in decisions about teachers: every rating and comment must come from the user.
-Never invent or "suggest by default" answers. sop_submit exists only when enabled; show the user the full list of
-answers and send only after they approve it.
+Never invent or "suggest by default" answers. Before sop_submit show the user the full list of answers and send
+only after they approve it.
 servicedesk_* tools read the user's requests (обращения) on pmo.hse.ru, the HSE service desk, same HSE login:
 statuses, filled fields, staff replies, and the forms of request types. They never create a request: for
 applications (scholarship, dormitory, documents) help the user prepare the answers and let them submit in the browser.
 lk_* tools read the personal cabinet lk.hse.ru, same HSE login: timetable (lk_get_schedule), study programmes,
 scholarships, notifications, news, and lk_list_claims, the one list of the user's requests across HSE back offices
 (pmo.hse.ru, bpm.hse.ru, Camunda). Read-only: they never file, cancel or change anything.
-electives_* tools read course selection (courseselect.hse.ru / SmartWay): offered courses with request statuses,
-the study plan, request history and class schedules by study group. The site has its own ADFS login, which the
-client does by itself with the stored HSE password; if a call still says the token is missing or expired, ask the
-user to run `hse-lms electives login` (or copy the `token` cookie into `hse-lms electives token`).
-They never file or withdraw requests. op_id is needed only when electives_list_operations returns several.
+electives_* tools cover course selection (courseselect.hse.ru / SmartWay): offered courses with request statuses,
+the study plan, факультативы and МагоЛего catalogs, request history and class schedules by study group. The site has
+its own ADFS login, which the client does by itself with the stored HSE password; if a call still says the token is
+missing or expired, ask the user to run `hse-lms electives login`. op_id is needed only when
+electives_list_operations returns several. Writing: electives_apply (a course from a catalog), then, once it is
+'Принята', electives_choose_schedule (one group of every type; in wave 2 a course without a schedule is cancelled
+the same day), electives_withdraw (the place is lost; first come, first served). Every write tool has dry_run:
+show the user the result of a dry run first. Statuses change within an hour: re-read electives_list_courses.
 """
 
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
@@ -137,10 +146,22 @@ def _env_flag(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def _env_off(name: str) -> bool:
+    """The variable is set to an explicit "no"; unset means on."""
+    return os.environ.get(name, "").strip().lower() in ("0", "false", "no", "off")
+
+
+def _patterns(value: str | Sequence[str] | None) -> list[str]:
+    items = value.replace(",", " ").split() if isinstance(value, str) else list(value or [])
+    return [i.strip() for i in items if i.strip()]
+
+
 def build_server(
     *,
     allow_submit: bool | None = None,
     allow_sop_submit: bool | None = None,
+    disabled_tools: str | Sequence[str] | None = None,
+    read_only: bool | None = None,
     download_dir: Path | None = None,
     lms: Lms | None = None,
     electives: Electives | None = None,
@@ -148,15 +169,19 @@ def build_server(
     """Build the MCP server. The client is created lazily on the first tool call.
 
     Args:
-        allow_submit: expose ``submit_assignment``; ``None`` reads ``HSE_LMS_ALLOW_SUBMIT``.
-        allow_sop_submit: expose ``sop_submit``; ``None`` reads ``HSE_LMS_ALLOW_SOP_SUBMIT``.
+        allow_submit: expose ``submit_assignment``; ``None`` = on unless ``HSE_LMS_ALLOW_SUBMIT=0``.
+        allow_sop_submit: expose ``sop_submit``; ``None`` = on unless ``HSE_LMS_ALLOW_SOP_SUBMIT=0``.
+        disabled_tools: tool names or globs to leave out; ``None`` reads ``HSE_LMS_DISABLED_TOOLS``.
+        read_only: leave out every tool that changes something in HSE systems; ``None`` reads ``HSE_LMS_READ_ONLY``.
         download_dir: where ``download_file`` saves; ``None`` reads ``HSE_LMS_DOWNLOAD_DIR``.
         lms: a ready client (tests, embedding); by default one is built from the environment.
         electives: a ready course selection client; by default one is built from the environment.
     """
-    submit = _env_flag("HSE_LMS_ALLOW_SUBMIT") if allow_submit is None else allow_submit
+    submit = not _env_off("HSE_LMS_ALLOW_SUBMIT") if allow_submit is None else allow_submit
     downloads = download_dir or Path(os.environ.get("HSE_LMS_DOWNLOAD_DIR", "~/Downloads/hse-lms")).expanduser()
-    sop_write = _env_flag("HSE_LMS_ALLOW_SOP_SUBMIT") if allow_sop_submit is None else allow_sop_submit
+    sop_write = not _env_off("HSE_LMS_ALLOW_SOP_SUBMIT") if allow_sop_submit is None else allow_sop_submit
+    off = _patterns(os.environ.get("HSE_LMS_DISABLED_TOOLS") if disabled_tools is None else disabled_tools)
+    reads_only = _env_flag("HSE_LMS_READ_ONLY") if read_only is None else read_only
     state: dict[str, Lms] = {}
     surveys: dict[str, Sop] = {}
     desks: dict[str, ServiceDesk] = {}
@@ -203,14 +228,25 @@ def build_server(
         version=__version__,
         website_url="https://github.com/AlexeyShalaev/hse-lms-mcp",
     )
+    registered: dict[str, ToolAnnotations] = {}
 
-    @server.tool(annotations=READ)
+    def tool(*, annotations: ToolAnnotations) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
+        """``server.tool`` that remembers the tool, so the configuration can switch it off afterwards."""
+
+        def deco(fn: Callable[_P, _R]) -> Callable[_P, _R]:
+            registered[fn.__name__] = annotations
+            server.tool(annotations=annotations)(fn)
+            return fn
+
+        return deco
+
+    @tool(annotations=READ)
     @_explain
     def whoami() -> SessionInfo:
         """Check the LMS session (logging in again if needed) and return the user id."""
         return client().whoami()
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def list_courses(
         classification: Annotated[
@@ -220,7 +256,7 @@ def build_server(
         """Courses the user is enrolled in."""
         return client().courses(classification)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def get_course(
         course_id: int,
@@ -231,13 +267,13 @@ def build_server(
         """Sections of a course with their visible modules (cmid, type, name, url)."""
         return client().course(course_id, include_text)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def get_deadlines(days_back: int = 0, days_ahead: int = 60) -> list[Deadline]:
         """Due dates and closing times across all courses from the LMS calendar."""
         return client().deadlines(days_back, days_ahead)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def get_module(
         cmid: int,
@@ -247,19 +283,19 @@ def build_server(
         and feedback, for pages the text, for url modules the target. type may be omitted after get_course."""
         return client().module(cmid, type)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def get_grades(course_id: int) -> list[GradeItem]:
         """The user's grade report for a course."""
         return client().grades(course_id)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def get_forum(cmid: int, limit: int = 5) -> list[Discussion]:
         """Latest discussions of a forum module (e.g. announcements) with posts."""
         return client().forum(cmid, limit=limit)
 
-    @server.tool(annotations=SAVE)
+    @tool(annotations=SAVE)
     @_explain
     def download_file(
         target: Annotated[str, Field(description="pluginfile.php URL from another tool, or a resource cmid")],
@@ -268,20 +304,20 @@ def build_server(
         p = client().download(target, downloads)
         return DownloadResult(path=str(p), name=p.name, size=p.stat().st_size)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def sop_list_events() -> SopEvents:
         """Rounds of the student evaluation of teaching (СОП) with status; open ones have an event_id."""
         return sop().events()
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def sop_get_form(event_id: int) -> SopForm:
         """Questions of an open СОП questionnaire: name, kind (choice | text), text, course/teacher context and
         options. Opening it starts the site's 2-hour window to answer."""
         return sop().form(event_id)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def servicedesk_list_requests(
         status: Annotated[str, Field(description="OPEN_REQUESTS | CLOSED_REQUESTS | ALL_REQUESTS")] = "ALL_REQUESTS",
@@ -291,7 +327,7 @@ def build_server(
         """The user's requests on the HSE service desk (pmo.hse.ru) with status, dates and filled fields."""
         return desk().requests(status=status, search=search, limit=limit)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def servicedesk_get_request(
         key: Annotated[str, Field(description="Issue key, e.g. ITSUPP-70734")],
@@ -299,31 +335,31 @@ def build_server(
         """One request with its fields and the comments the user can see, including staff replies."""
         return desk().request(key)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def servicedesk_list_desks() -> list[ServiceDeskInfo]:
         """Service desks (portals) of pmo.hse.ru available to the user."""
         return desk().desks()
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def servicedesk_list_request_types(service_desk_id: int, search: str | None = None) -> list[SdRequestType]:
         """Kinds of requests a service desk accepts, e.g. certificates, dormitory, scholarship."""
         return desk().request_types(service_desk_id, search)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def servicedesk_get_request_type_fields(service_desk_id: int, request_type_id: int) -> list[SdField]:
         """Fields of a request form with allowed values, to help the user prepare it. Nothing is submitted."""
         return desk().request_type_fields(service_desk_id, request_type_id)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def lk_get_profile() -> LkProfile:
         """The user's name, e-mail, roles and study programmes (group, year, status) from lk.hse.ru."""
         return cabinet().profile()
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def lk_get_schedule(
         start: Annotated[date | None, Field(description="First day, YYYY-MM-DD; today by default")] = None,
@@ -332,38 +368,38 @@ def build_server(
         """The user's class timetable: day, time (Moscow), course, kind, room, building, lecturer, online links."""
         return cabinet().schedule(start, days)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def lk_list_grants() -> list[LkGrant]:
         """Scholarships and grants in force with the order that granted them (no amounts)."""
         return cabinet().grants()
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def lk_list_notifications(unread_only: bool = False, limit: int = 20) -> LkNotifications:
         """Notifications of the personal cabinet, newest first, with the unread count."""
         return cabinet().notifications(unread_only=unread_only, limit=limit)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def lk_list_news(limit: int = 15) -> list[LkNews]:
         """HSE news the cabinet picks for the user."""
         return cabinet().news(limit=limit)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def lk_list_claims(limit: int = 50) -> list[LkClaim]:
         """All the user's requests (заявки: certificates, military registration, service desk tickets) from every
         HSE back office in one list, newest first, with state and a link to the request."""
         return cabinet().claims(limit)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def lk_list_tasks(limit: int = 50) -> list[LkClaim]:
         """BPM tasks assigned to the user (approvals and the like), newest first."""
         return cabinet().tasks(limit)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def lk_list_sections() -> list[LkSection]:
         """Pages of lk.hse.ru this account can open, to see what else the cabinet offers."""
@@ -371,7 +407,7 @@ def build_server(
 
     if sop_write:
 
-        @server.tool(annotations=SUBMIT)
+        @tool(annotations=SUBMIT)
         @_explain
         def sop_submit(
             event_id: int,
@@ -387,19 +423,19 @@ def build_server(
                 raise ValueError("not sent: show the answers to the user and pass confirm=true after they approve")
             return sop().submit(event_id, answers, allow_partial=allow_partial)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def electives_whoami() -> ElectivesUser:
         """Check the course selection token and return whose it is."""
         return choice().user()
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def electives_list_operations() -> list[SelectionOp]:
         """Selection operations: one per programme and year the student chooses courses for."""
         return choice().operations()
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def electives_get_campaign(
         op_id: Annotated[
@@ -409,7 +445,7 @@ def build_server(
         """Current stage and wave of the course selection campaign."""
         return choice().campaign(op_id)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def electives_list_courses(
         op_id: Annotated[
@@ -419,7 +455,7 @@ def build_server(
         """Courses on offer with the student's request status (e.g. 'Включена в ИУП'), credits, modules, groups."""
         return choice().courses(op_id)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def electives_get_study_plan(
         op_id: Annotated[
@@ -430,7 +466,7 @@ def build_server(
         modules and the course id for electives_get_schedule."""
         return choice().study_plan(op_id)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def electives_list_catalog(
         tab_id: Annotated[int, Field(description="Catalog tab; 3 = факультативы (free electives)")] = 3,
@@ -443,7 +479,7 @@ def build_server(
         electives_get_schedule to see when it meets."""
         return choice().catalog(tab_id, op_id)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def electives_list_magolego(
         search: Annotated[str | None, Field(description="Substring of the course or faculty name")] = None,
@@ -459,7 +495,7 @@ def build_server(
     ) -> ElectiveCatalog:
         """МагоЛего: courses of other HSE master's programmes on offer for the plan's pool slot (about a thousand),
         with credits, modules, campus, audience and free places. Filter with search/module/only_free; `total` is
-        the number of matches before the limit. Opens in wave 2. Applying is done by the user on the site."""
+        the number of matches before the limit. Opens in wave 2. Apply with electives_apply."""
         res = choice().magolego(slot_id, op_id)
         rows = [
             c
@@ -470,7 +506,7 @@ def build_server(
         ]
         return res.model_copy(update={"courses": rows[:limit], "total": len(rows)})
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def electives_get_request_history(
         op_id: Annotated[
@@ -480,7 +516,7 @@ def build_server(
         """Status changes of the student's course and study group requests in the current campaign."""
         return choice().request_history(op_id)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     @_explain
     def electives_get_schedule(
         proposal_id: Annotated[
@@ -496,7 +532,7 @@ def build_server(
 
     if submit:
 
-        @server.tool(annotations=SUBMIT)
+        @tool(annotations=SUBMIT)
         @_explain
         def submit_assignment(
             cmid: int,
@@ -518,6 +554,57 @@ def build_server(
                 raise ValueError(f"content_base64 is not valid base64: {e}") from e
             return client().submit_assignment(cmid, items, replace=replace)
 
+    @tool(annotations=SUBMIT)
+    @_explain
+    def electives_apply(
+        course_ids: Annotated[
+            list[str],
+            Field(min_length=1, description="Course ids from electives_list_catalog or electives_list_magolego"),
+        ],
+        dry_run: Annotated[bool, Field(description="Only check and show what would be sent")] = False,
+        op_id: Annotated[
+            str | None, Field(description="Selection operation id; only when the student has several")
+        ] = None,
+    ) -> ElectivesWrite:
+        """Apply for courses (факультативы or МагоЛего) on courseselect.hse.ru. Real action on the user's record:
+        confirm first. Places go first come, first served; at most 10 requests in processing; one application
+        every 30 s. Once a request is 'Принята', pick its groups with electives_choose_schedule."""
+        return choice().apply(course_ids, op_id=op_id, dry_run=dry_run)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def electives_choose_schedule(
+        course_id: Annotated[str, Field(description="Course id with a request, from electives_list_courses")],
+        group_ids: Annotated[
+            list[str] | None,
+            Field(description="One group of every type (from electives_get_schedule); omit when each type has one"),
+        ] = None,
+        dry_run: Annotated[bool, Field(description="Only check and show what would be sent")] = False,
+        op_id: Annotated[
+            str | None, Field(description="Selection operation id; only when the student has several")
+        ] = None,
+    ) -> ElectivesWrite:
+        """Pick the study groups (timetable) of a course the user has a request for. Groups picked before and not
+        picked now are released. Real action on the user's record: confirm first."""
+        return choice().choose_schedule(course_id, group_ids, op_id=op_id, dry_run=dry_run)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def electives_withdraw(
+        course_ids: Annotated[list[str], Field(min_length=1, description="Course ids from electives_list_courses")],
+        dry_run: Annotated[bool, Field(description="Only check and show what would be sent")] = False,
+        op_id: Annotated[
+            str | None, Field(description="Selection operation id; only when the student has several")
+        ] = None,
+    ) -> ElectivesWrite:
+        """Withdraw course requests with their groups. The place is lost: applying again is possible only while
+        there are free places. Real action on the user's record: confirm first."""
+        return choice().withdraw(course_ids, op_id=op_id, dry_run=dry_run)
+
+    for name, hints in registered.items():
+        writes = hints.destructive_hint is True
+        if (reads_only and writes) or any(fnmatch.fnmatchcase(name, pat) for pat in off):
+            server.remove_tool(name)
     return server
 
 
@@ -544,8 +631,17 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--host", default=os.environ.get("HSE_LMS_MCP_HOST", "127.0.0.1"))
     ap.add_argument("--port", type=int, default=int(os.environ.get("HSE_LMS_MCP_PORT", "8000")))
     ap.add_argument(
-        "--allow-submit", action="store_true", default=None, help="expose submit_assignment (or HSE_LMS_ALLOW_SUBMIT=1)"
+        "--disable-tools",
+        default=None,
+        help="comma-separated tool names or globs to switch off (or HSE_LMS_DISABLED_TOOLS)",
     )
+    ap.add_argument(
+        "--read-only",
+        action="store_true",
+        default=None,
+        help="switch off every tool that changes something in HSE systems",
+    )
+    ap.add_argument("--allow-submit", action="store_true", default=None, help=argparse.SUPPRESS)
     ap.add_argument("--download-dir", type=Path, default=None)
     ap.add_argument(
         "--no-auth", action="store_true", help="serve HTTP without a bearer token (only behind your own auth proxy)"
@@ -563,7 +659,12 @@ def http_app(server: MCPServer, host: str, token: str, *, no_auth: bool = False)
 
 def run(argv: Sequence[str] | None = None) -> None:
     a = build_parser().parse_args(argv)
-    server = build_server(allow_submit=a.allow_submit, download_dir=a.download_dir)
+    server = build_server(
+        allow_submit=a.allow_submit,
+        disabled_tools=a.disable_tools,
+        read_only=a.read_only,
+        download_dir=a.download_dir,
+    )
     if a.transport == "stdio":
         server.run("stdio")
         return

@@ -10,7 +10,10 @@ after the password form ADFS sends the browser to ``/api/auth#access_token=...``
 to ``/auth/student/adfs/?...``, and that response sets the ``token`` cookie. The client walks the same path with
 the stored HSE password (one attempt per process) when the token is missing or dead.
 
-Only reading is implemented. Calls that file, withdraw or change course requests are deliberately absent.
+Writing goes through ``POST /hse/disciplines`` exactly as the site sends it: `apply` (a course from the
+факультативы catalog or МагоЛего), `choose_schedule` (study groups of an accepted course) and `withdraw`. Each
+checks the request against the student's current state first and has ``dry_run``. Allocation on the site is
+first come, first served and a withdrawn place is not kept, so callers should confirm with the student.
 The token never appears in errors; ``p_key`` and the ADFS tokens are masked in the ``httpx`` log.
 """
 
@@ -44,6 +47,7 @@ from .models import (
     ElectiveCourses,
     ElectiveGroup,
     ElectivesUser,
+    ElectivesWrite,
     PlanSection,
     ScheduleClass,
     ScheduleGroup,
@@ -65,6 +69,11 @@ _EXPIRED = (
     "to log in with: save it once with `hse-lms login --setup`, or log in to courseselect.hse.ru in the browser, "
     "copy the `token` cookie and run `hse-lms electives token`, or set HSE_LMS_ELECTIVES_TOKEN"
 )
+_WRITE_GAP = 30.0  # the site refuses a new application within 30 s of the previous one
+_MAX_PENDING = 10  # "не более 10 заявок" in processing at once
+_CAN_APPLY = {None, "Отменена", "Отменена.Нет мест", "Отменена студентом"}
+_PENDING = {"Заявка в обработке", "Заявка отправлена"}
+_MAGOLEGO_TAB = 7
 _LOGGED_SECRET = re.compile(r"\b(p_key|access_token|id_token)=[^&\s\"']+")
 
 
@@ -383,6 +392,7 @@ class Electives:
         self._password_rejected = False
         self._live: str | None = None
         self._renewing = False
+        self._last_write: float | None = None
         self._transport = transport
         self.min_interval = min_interval
         self.http = httpx.Client(
@@ -547,26 +557,30 @@ class Electives:
             time.sleep(self.min_interval - dt)
         self._last = time.monotonic()
 
-    def call(self, method: str, params: dict[str, str] | None = None) -> Any:
-        """GET ``/hse/<method>`` with the token cookie and return the parsed JSON. Read-only methods only.
+    def call(self, method: str, params: dict[str, str] | None = None, *, body: Any = None) -> Any:
+        """GET ``/hse/<method>`` (or POST the JSON ``body``) with the token cookie and return the parsed JSON.
         A missing or dead token is renewed once through `login` when a password is stored."""
         if not re.fullmatch(r"[a-z0-9_]+", method):
             raise ValueError(f"bad method name {method!r}")
         try:
-            return self._call(method, params)
+            return self._call(method, params, body)
         except SessionExpiredError:
             if self._renewing or not self.can_login():
                 raise
         self.login()
         if params and "p_key" in params:
             params = {**params, "p_key": self._token()}
-        return self._call(method, params)
+        return self._call(method, params, body)
 
-    def _call(self, method: str, params: dict[str, str] | None) -> Any:
+    def _call(self, method: str, params: dict[str, str] | None, body: Any = None) -> Any:
         token = self._token()
         with self._lock:
             self._wait()
-            r = self.http.get(f"/hse/{method}", params=params, headers={"Cookie": f"token={token}"})
+            headers = {"Cookie": f"token={token}"}
+            if body is None:
+                r = self.http.get(f"/hse/{method}", params=params, headers=headers)
+            else:
+                r = self.http.post(f"/hse/{method}", params=params, json=body, headers=headers)
         if r.status_code in (301, 302, 303, 307, 308):
             raise SessionExpiredError(f"{method}: redirected to {httpx.URL(r.headers.get('location', '')).path}")
         if r.status_code in (401, 403):
@@ -792,3 +806,187 @@ class Electives:
             ordered = sorted(groups.values(), key=lambda g: (not g.mine, g.type or "", g.name or ""))
             out.append(CourseSchedule(course_id=c.id, name=name, status=c.status, groups=ordered))
         return out
+
+    # -------------------------------------------------------------- writing
+
+    def _post_disciplines(self, op: str, body: dict[str, Any], *, wait: bool = False) -> Any:
+        left = 0.0 if self._last_write is None else self._last_write + _WRITE_GAP - time.monotonic()
+        if left > 0 and wait:
+            time.sleep(left)
+        elif left > 0:
+            raise ValueError(f"the site accepts one application every {_WRITE_GAP:.0f} s; try again in {left:.0f} s")
+        d = self.call("disciplines", self._params(op), body=body)
+        self._last_write = time.monotonic()
+        if not isinstance(d, dict) or not d.get("result"):
+            err = _str(d.get("error")) if isinstance(d, dict) else None
+            raise LmsError(f"courseselect did not accept the request: {err or d!r}")
+        data = d.get("data")
+        skipped = data.get("courses") if isinstance(data, dict) else None
+        if skipped:
+            raise LmsError(f"courseselect did not save the request for: {skipped}")
+        return d
+
+    def _send(self, op: str, write: ElectivesWrite, dry_run: bool) -> ElectivesWrite:
+        if dry_run:
+            return write
+        for i, body in enumerate(write.requests):
+            self._post_disciplines(op, body, wait=i > 0)
+        return write.model_copy(update={"sent": True})
+
+    def apply(self, course_ids: list[str] | str, *, op_id: str | None = None, dry_run: bool = False) -> ElectivesWrite:
+        """Apply for courses: from the факультативы catalog (tab 3) or from МагоЛего (the plan's pool slot).
+        Refuses a course that already has a live request, a МагоЛего course with no free places and more than
+        10 requests in processing. In wave 2 an accepted course still needs `choose_schedule` the same day,
+        otherwise the site cancels the request."""
+        op = self.resolve_op(op_id)
+        ids = list(dict.fromkeys([course_ids] if isinstance(course_ids, str) else course_ids))
+        if not ids:
+            raise ValueError("no courses given")
+        mine = {c.id: c for c in self.courses(op).courses}
+        for cid in ids:
+            c = mine.get(cid)
+            if c and c.status not in _CAN_APPLY:
+                raise ValueError(f"{c.name or cid}: there is already a request ({c.status}); withdraw it first")
+        pending = sum(1 for c in mine.values() if c.status in _PENDING)
+        if pending + len(ids) > _MAX_PENDING:
+            raise ValueError(f"at most {_MAX_PENDING} requests may be in processing; {pending} already are")
+        catalog = {c.id: c for c in self.catalog(3, op).courses}
+        pool: dict[str, CatalogCourse] = {}
+        parent: int | str | None = None
+        if any(cid not in catalog for cid in ids):
+            slot = next((s for s in self.study_plan(op).sections if s.pool and s.course_id), None)
+            if slot is not None:
+                pool = {c.id: c for c in self.magolego(slot.course_id, op).courses}
+                parent = slot.id
+        names: list[str] = []
+        free: list[str] = []
+        lego: list[str] = []
+        for cid in ids:
+            if cid in catalog:
+                free.append(cid)
+                names.append(catalog[cid].name or cid)
+            elif cid in pool:
+                places = pool[cid].places
+                if places is not None and places <= 0:
+                    raise ValueError(f"{pool[cid].name or cid}: no free places")
+                lego.append(cid)
+                names.append(pool[cid].name or cid)
+            else:
+                raise ValueError(f"{cid} is neither in the факультативы catalog nor in МагоЛего for this plan")
+        requests: list[dict[str, Any]] = []
+        if free:
+            requests.append({"result": [{"id": cid, "deselected": False} for cid in free], "tab_id": 3})
+        if lego:
+            body: dict[str, Any] = {"result": [{"id": cid, "deselected": False} for cid in lego]}
+            body.update({"tab_id": _MAGOLEGO_TAB, "parent_id": parent})
+            requests.append(body)
+        write = ElectivesWrite(
+            action="apply",
+            courses=names,
+            sent=False,
+            requests=requests,
+            note="status goes 'Заявка в обработке' -> 'Принята' or 'Отменена.Нет мест' within an hour; then choose "
+            "the schedule (choose_schedule), or the request is cancelled",
+        )
+        return self._send(op, write, dry_run)
+
+    def choose_schedule(
+        self,
+        course_id: str,
+        group_ids: list[str] | None = None,
+        *,
+        op_id: str | None = None,
+        dry_run: bool = False,
+    ) -> ElectivesWrite:
+        """Pick the study groups of a course the student has a request for: one group of every type the course
+        has (lecture stream, seminar group...). Without ``group_ids`` this works only when each type has a
+        single group. Groups picked before and not picked now are released."""
+        op = self.resolve_op(op_id)
+        mine = {c.id: c for c in self.courses(op).courses}
+        course = mine.get(course_id)
+        if course is None or course.status in _CAN_APPLY:
+            raise ValueError(f"{course.name if course else course_id}: apply for the course first")
+        (sched,) = self.schedule(course_id, op)
+        if not sched.groups:
+            raise ValueError(f"{course.name or course_id}: no study groups are published yet")
+        by_type: dict[str, list[ScheduleGroup]] = {}
+        for g in sched.groups:
+            by_type.setdefault(g.type or "", []).append(g)
+        known = {g.id: g for g in sched.groups}
+        if group_ids is None:
+            many = {t: gs for t, gs in by_type.items() if len(gs) > 1}
+            if many:
+                listed = "; ".join(f"{t}: " + ", ".join(f"{g.id} = {g.name}" for g in gs) for t, gs in many.items())
+                raise ValueError(f"pick one group of each type: {listed}")
+            chosen = [gs[0].id for gs in by_type.values()]
+        else:
+            chosen = list(dict.fromkeys(group_ids))
+            unknown = [g for g in chosen if g not in known]
+            if unknown:
+                raise ValueError(f"not groups of {course.name or course_id}: {', '.join(unknown)}")
+            picked = [known[g].type or "" for g in chosen]
+            twice = sorted({t for t in picked if picked.count(t) > 1})
+            missing = sorted(set(by_type) - set(picked))
+            if twice or missing:
+                raise ValueError(
+                    "pick exactly one group of each type"
+                    + (f"; several of: {', '.join(twice)}" if twice else "")
+                    + (f"; none of: {', '.join(missing)}" if missing else "")
+                )
+        for gid in chosen:
+            if (known[gid].quota or 0) <= 0 and not known[gid].mine:
+                raise ValueError(f"{known[gid].name or gid}: no free places")
+        before = [g.id for g in course.groups]
+        item = {
+            "id": course.id,
+            "name": course.name,
+            "completely_online": _int(course.extra.get("completely_online")) or 0,
+            "course_ddp": _int(course.extra.get("tab_id")) == _MAGOLEGO_TAB,
+            "max_groups": len(by_type),
+            "wave": course.wave,
+            "group_id": chosen,
+            "groups": [{"group_id": g, "deselected": False} for g in chosen]
+            + [{"group_id": g, "deselected": True} for g in before if g not in chosen],
+            "deselected": False,
+        }
+        write = ElectivesWrite(
+            action="schedule",
+            courses=[course.name or course.id],
+            sent=False,
+            requests=[{"result": [item]}],
+            note="the groups get the status 'В расписании' after processing (minutes up to an hour)",  # noqa: RUF001
+        )
+        return self._send(op, write, dry_run)
+
+    def withdraw(
+        self, course_ids: list[str] | str, *, op_id: str | None = None, dry_run: bool = False
+    ) -> ElectivesWrite:
+        """Withdraw requests together with their study groups. The place is not kept: applying again is only
+        possible while there are free places."""
+        op = self.resolve_op(op_id)
+        ids = list(dict.fromkeys([course_ids] if isinstance(course_ids, str) else course_ids))
+        if not ids:
+            raise ValueError("no courses given")
+        mine = {c.id: c for c in self.courses(op).courses}
+        items = []
+        names = []
+        for cid in ids:
+            c = mine.get(cid)
+            if c is None or c.status in _CAN_APPLY:
+                raise ValueError(f"{c.name if c else cid}: there is no request to withdraw")
+            items.append(
+                {
+                    "id": c.id,
+                    "deselected": True,
+                    "groups": [{"group_id": g.id, "deselected": True} for g in c.groups if g.status],
+                }
+            )
+            names.append(c.name or c.id)
+        write = ElectivesWrite(
+            action="withdraw",
+            courses=names,
+            sent=False,
+            requests=[{"result": items}],
+            note="the request shows 'Заявка в обработке' while the site processes the withdrawal",
+        )
+        return self._send(op, write, dry_run)

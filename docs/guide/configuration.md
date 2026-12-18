@@ -46,8 +46,9 @@ Lms(cookie="MoodleSession=...")  # или просто значение
 | `HSE_LMS_COOKIE` | кука `MoodleSession` из браузера |
 | `HSE_LMS_HOME` | каталог для сессии и `credentials.json` |
 | `HSE_LMS_DOWNLOAD_DIR` | куда MCP-инструмент `download_file` сохраняет файлы, по умолчанию `~/Downloads/hse-lms` |
-| `HSE_LMS_ALLOW_SUBMIT=1` | включить MCP-инструмент `submit_assignment` |
-| `HSE_LMS_ALLOW_SOP_SUBMIT=1` | включить MCP-инструмент `sop_submit` (отправка анкеты СОП) |
+| `HSE_LMS_DISABLED_TOOLS` | MCP-инструменты, которые нужно выключить: имена или шаблоны через запятую, например `electives_apply,sop_*` |
+| `HSE_LMS_READ_ONLY=1` | выключить все MCP-инструменты, которые что-то меняют в системах ВШЭ |
+| `HSE_LMS_ALLOW_SUBMIT=0`, `HSE_LMS_ALLOW_SOP_SUBMIT=0` | выключить `submit_assignment` или `sop_submit` (по умолчанию включены) |
 | `HSE_LMS_MCP_TOKEN` | bearer-токен для HTTP-режима |
 | `HSE_LMS_ELECTIVES_TOKEN` | кука `token` с courseselect.hse.ru, вместо `electives.json` |
 | `HSE_LMS_ELECTIVES_HOST` | `courseselect.hse.ru` (по умолчанию) или `smartway.hse.ru` |
