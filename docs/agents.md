@@ -35,7 +35,7 @@ explicitly enabled. `Sop` covers the student evaluation of teaching (СОП) at
 service desk `https://pmo.hse.ru` (Jira Service Management) read-only, and `Lk` reads the personal cabinet
 `https://lk.hse.ru` (timetable, programmes, scholarships, notifications, the unified list of requests) read-only.
 Separately, `Electives` reads the same user's course selection system (`https://courseselect.hse.ru`, alias
-`smartway.hse.ru`) read-only. It ships as a Python SDK, a CLI and an MCP server (stdio or
+`smartway.hse.ru`), including applying, choosing the schedule and withdrawing. It ships as a Python SDK, a CLI and an MCP server (stdio or
 streamable HTTP with a bearer token).
 
 **It does not** work with other Moodle sites, other universities or other people's
@@ -117,8 +117,13 @@ table as shown, language varies), `files: list[FileRef]`, `feedback`, `can_edit`
 
 MCP tools (server `hse-lms-mcp`): `whoami`, `list_courses`, `get_course`,
 `get_deadlines`, `get_module`, `get_grades`, `get_forum`, `download_file` and, only with
-`HSE_LMS_ALLOW_SUBMIT=1` or `--allow-submit`, `submit_assignment(cmid, file_paths?, files?, replace?)`
-where `files` items are `{name, content_base64}`.
+`submit_assignment(cmid, file_paths?, files?, replace?)` where `files` items are `{name, content_base64}`.
+
+Every MCP tool is on by default. `HSE_LMS_DISABLED_TOOLS` / `--disable-tools` (comma-separated names or
+`fnmatch` globs) removes tools, `HSE_LMS_READ_ONLY=1` / `--read-only` removes every destructive one
+(`submit_assignment`, `sop_submit`, `electives_apply`, `electives_choose_schedule`, `electives_withdraw`);
+`HSE_LMS_ALLOW_SUBMIT=0` and `HSE_LMS_ALLOW_SOP_SUBMIT=0` still work. `build_server(disabled_tools=...,
+read_only=...)` does the same in code.
 
 ### Teaching evaluation (`Sop`)
 
@@ -136,7 +141,7 @@ Answers are keyed by `SopQuestion.name`; a choice answer may be an option value 
 label. Missing choice answers raise `ValueError` unless `allow_partial=True`. Never
 invent ratings or comments: the survey is mandatory and counts in decisions about
 teachers. MCP: `sop_list_events`, `sop_get_form`, and `sop_submit(event_id, answers,
-confirm, allow_partial?)` only with `HSE_LMS_ALLOW_SOP_SUBMIT=1`; `confirm` must be true.
+allow_partial?)`.
 
 ### Service desk (`ServiceDesk`)
 
@@ -200,15 +205,21 @@ is never retried in the process (`LoginError`); a second factor stops the login 
 | `request_history` | `op_id=None` | `list[dict]` as returned, each with `kind` = `course` or `group` |
 | `schedule` | `proposal_id=None, op_id=None` | `list[CourseSchedule(groups: list[ScheduleGroup(id, name, type, quota, mine, status, classes)])]`; `mine` = the student's group |
 | `login` | `password_prompt=None` | `ElectivesUser`; logs in via ADFS and saves the token |
+| `apply` | `course_ids, op_id=None, dry_run=False` | `ElectivesWrite`; `POST /hse/disciplines {result:[{id, deselected:false}], tab_id:3}` or `tab_id:7, parent_id:<slot id_sp>` for МагоЛего |
+| `choose_schedule` | `course_id, group_ids=None, op_id=None, dry_run=False` | `ElectivesWrite`; one group per group type; previously held groups go with `deselected:true` |
+| `withdraw` | `course_ids, op_id=None, dry_run=False` | `ElectivesWrite`; `{id, deselected:true, groups:[{group_id, deselected:true}]}` |
 
 `op_id` may be omitted when the student has exactly one operation; with several, a
-`ValueError` lists them. There are no write methods. Between selection waves the site
+`ValueError` lists them. Writes check the current state first (`ValueError` before anything is sent: a live
+request already exists, no free places, more than 10 in processing, one group per type, 30 s between
+applications) and raise `LmsError` when the site refuses. Between selection waves the site
 serves a stub page and calls raise `ServiceUnavailableError`.
 
 MCP tools: `electives_whoami`, `electives_list_operations`, `electives_get_campaign`,
 `electives_list_courses`, `electives_get_study_plan`, `electives_list_catalog`, `electives_list_magolego`,
 `electives_get_request_history`,
-`electives_get_schedule`, all read-only.
+`electives_get_schedule`, and the destructive `electives_apply`, `electives_choose_schedule`, `electives_withdraw`
+(all three take `dry_run`).
 
 ## Rules that hold or break the code
 

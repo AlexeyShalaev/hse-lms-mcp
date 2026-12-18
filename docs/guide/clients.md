@@ -19,9 +19,12 @@ MCP-сервер `hse-lms-mcp` подключается к любому клие
    `HSE_LMS_USERNAME` и `HSE_LMS_PASSWORD` (или `HSE_LMS_PASSWORD_FILE`). Примеры ниже показывают, куда их писать.
    Полный список переменных в разделе [Настройка](configuration.md).
 
-!!! warning "Сдача заданий"
-    По умолчанию сервер только читает LMS. Инструмент `submit_assignment` появляется, если добавить в окружение
-    сервера `HSE_LMS_ALLOW_SUBMIT=1`. Включайте его, только если готовы подтверждать каждую сдачу.
+!!! warning "Инструменты, которые меняют данные"
+    Все инструменты включены по умолчанию, в том числе меняющие данные: сдача задания (`submit_assignment`),
+    отправка анкеты СОП (`sop_submit`), подача, выбор расписания и отзыв заявок на курсы (`electives_apply`,
+    `electives_choose_schedule`, `electives_withdraw`). Клиент спрашивает разрешение на каждый такой вызов.
+    Отключить можно любой инструмент: `HSE_LMS_DISABLED_TOOLS=electives_apply,sop_*` (имена или шаблоны через
+    запятую) или все меняющие сразу: `HSE_LMS_READ_ONLY=1`. Подробно в разделе [Настройка](configuration.md).
 
 !!! tip "Приложения с графическим интерфейсом не видят `uvx`"
     Claude Desktop, Cursor и другие программы, запущенные из Dock, часто не знают ваш `PATH`. Если сервер
@@ -302,7 +305,8 @@ gemini mcp add --scope user hse-lms uvx hse-lms-mcp
 
 - команда `uvx`, аргументы `["hse-lms-mcp"]` (или `hse-lms-mcp` без аргументов, если пакет установлен через
   `uv tool install hse-lms-mcp` или `pip`);
-- переменные окружения, если нужны: `HSE_LMS_USERNAME`, `HSE_LMS_PASSWORD`, `HSE_LMS_ALLOW_SUBMIT`.
+- переменные окружения, если нужны: `HSE_LMS_USERNAME`, `HSE_LMS_PASSWORD`, `HSE_LMS_DISABLED_TOOLS`,
+  `HSE_LMS_READ_ONLY`.
 
 Для удалённого сервера: адрес `https://<ваш-хост>/mcp`, транспорт Streamable HTTP, заголовок
 `Authorization: Bearer <токен>`. Как поднять такой сервер, описано в разделе [Свой сервер и сдача заданий](advanced.md).
@@ -315,5 +319,5 @@ gemini mcp add --scope user hse-lms uvx hse-lms-mcp
 | Таймаут при первом запуске | `uvx` скачивает пакет; увеличьте таймаут старта клиента или один раз выполните `uvx hse-lms-mcp --help` |
 | `SessionExpiredError: ... no credentials` | выполните `hse-lms login --setup` или передайте `HSE_LMS_USERNAME`/`HSE_LMS_PASSWORD` |
 | `LoginError: Keycloak rejected the password` | проверьте пароль; сервер больше не пробует его до перезапуска, чтобы не заблокировать аккаунт |
-| Нет инструмента `submit_assignment` | добавьте `HSE_LMS_ALLOW_SUBMIT=1` в окружение сервера и перезапустите клиент |
+| Нет инструмента, например `submit_assignment` | уберите его из `HSE_LMS_DISABLED_TOOLS`, снимите `HSE_LMS_READ_ONLY` и `HSE_LMS_ALLOW_SUBMIT=0`, перезапустите клиент |
 | `401 unauthorized` от своего сервера | клиент не передал `Authorization: Bearer` или токен не совпадает с `HSE_LMS_MCP_TOKEN` |

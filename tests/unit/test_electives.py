@@ -14,7 +14,19 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 import tests.unit.fake_electives as fe
-from hse_lms import Electives, LoginError, ServiceUnavailableError, SessionExpiredError, UnsafeRedirectError, cli
+from hse_lms import (
+    CourseSchedule,
+    ElectiveCourse,
+    ElectiveCourses,
+    Electives,
+    LmsError,
+    LoginError,
+    ServiceUnavailableError,
+    SessionExpiredError,
+    UnsafeRedirectError,
+    cli,
+)
+from hse_lms import electives as electives_module
 from hse_lms.electives import _modules, parse_token
 from hse_lms.mcp_server import build_server
 from tests.unit.fake_electives import (
@@ -22,6 +34,7 @@ from tests.unit.fake_electives import (
     COURSE_B,
     GROUP_A,
     GROUP_B,
+    GROUP_C,
     LOGIN,
     NEW_TOKEN,
     OP,
@@ -516,6 +529,7 @@ def test__schedule__one_course__groups_mine_first_classes_sorted() -> None:
     assert [(g.id, g.name, g.mine, g.status, g.quota) for g in res.groups] == [
         (GROUP_A, "DE_G_1", True, "Включена в ИУП", 3),
         (GROUP_B, "DE_G_2", False, None, 0),
+        (GROUP_C, "DE_G_3", False, None, 5),
     ]
     first = res.groups[0].classes[0]
     assert (str(first.day), first.begin, first.end, first.kind, first.room, first.format) == (
@@ -543,6 +557,203 @@ def test__schedule__all__only_courses_with_status() -> None:
     # Assert
     assert [(s.course_id, s.name, s.status) for s in res] == [(COURSE_A, "Data Engineering", "Включена в ИУП")]
     assert [r.url.params["p_id"] for r in fake.calls if r.url.path == "/hse/schedule"] == [COURSE_A]
+
+
+# ---------------------------------------------------------------- writing
+
+
+def test__apply__catalog__dry_run_sends_nothing() -> None:
+    # Arrange
+    fake = FakeCourseSelect()
+
+    # Act
+    w = make_electives(fake).apply("cat-1", dry_run=True)
+
+    # Assert
+    assert (w.action, w.sent, w.courses) == ("apply", False, ["Venture Capital"])
+    assert w.requests == [{"result": [{"id": "cat-1", "deselected": False}], "tab_id": 3}]
+    assert fake.posted == []
+
+
+def test__apply__catalog__posted_with_ids() -> None:
+    # Arrange
+    fake = FakeCourseSelect()
+
+    # Act
+    w = make_electives(fake).apply(["cat-1"])
+
+    # Assert
+    assert w.sent is True
+    assert fake.posted == [{"result": [{"id": "cat-1", "deselected": False}], "tab_id": 3}]
+    post = next(r for r in fake.calls if r.method == "POST")
+    assert post.url.path == "/hse/disciplines"
+    assert dict(post.url.params) == {"v_id": STUDENT, "p_key": TOKEN, "v_student_id": STUDENT, "v_op": OP}
+
+
+def test__apply__magolego__tab_7_with_slot_parent() -> None:
+    # Arrange
+    fake = FakeCourseSelect()
+
+    # Act
+    make_electives(fake).apply("pool-1")
+
+    # Assert
+    assert fake.posted == [{"result": [{"id": "pool-1", "deselected": False}], "tab_id": 7, "parent_id": 4}]
+
+
+def test__apply__both_catalogs__two_requests_30s_apart(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    fake = FakeCourseSelect()
+    slept: list[float] = []
+    monkeypatch.setattr(electives_module.time, "sleep", slept.append)
+
+    # Act
+    make_electives(fake).apply(["cat-1", "pool-1"])
+
+    # Assert
+    assert [b["tab_id"] for b in fake.posted] == [3, 7]
+    assert slept and slept[-1] > 25
+
+
+def test__apply__second_call_within_30s__refused() -> None:
+    # Arrange
+    el = make_electives(FakeCourseSelect())
+    el.apply("cat-1")
+
+    # Act / Assert
+    with pytest.raises(ValueError, match="one application every 30 s"):
+        el.apply("cat-2")
+
+
+@pytest.mark.parametrize(
+    ("course", "message"),
+    [
+        (COURSE_A, "already a request"),
+        ("pool-2", "no free places"),
+        ("nowhere", "neither in the факультативы catalog nor in МагоЛего"),
+    ],
+)
+def test__apply__refused_before_sending(course: str, message: str) -> None:
+    # Arrange
+    fake = FakeCourseSelect()
+
+    # Act / Assert
+    with pytest.raises(ValueError, match=message):
+        make_electives(fake).apply(course)
+    assert fake.posted == []
+
+
+def test__apply__empty__refused() -> None:
+    with pytest.raises(ValueError, match="no courses"):
+        make_electives(FakeCourseSelect()).apply([])
+
+
+def test__apply__ten_pending__refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    busy = [ElectiveCourse(id=f"p{i}", status="Заявка в обработке") for i in range(10)]
+    monkeypatch.setattr(Electives, "courses", lambda *_: ElectiveCourses(op_id=OP, courses=busy))
+
+    # Act / Assert
+    with pytest.raises(ValueError, match="at most 10"):
+        make_electives(FakeCourseSelect()).apply("cat-1")
+
+
+@pytest.mark.parametrize(
+    ("reply", "message"),
+    [
+        ({"result": False, "error": "Обратитесь к разработчику"}, "did not accept"),
+        ({"result": True, "data": {"courses": ["Venture Capital"]}}, "did not save"),
+    ],
+)
+def test__apply__site_refuses__lms_error(reply: dict[str, Any], message: str) -> None:
+    with pytest.raises(LmsError, match=message):
+        make_electives(FakeCourseSelect(post_reply=reply)).apply("cat-1")
+
+
+def test__choose_schedule__new_group__old_released() -> None:
+    # Arrange
+    fake = FakeCourseSelect()
+
+    # Act
+    w = make_electives(fake).choose_schedule(COURSE_A, [GROUP_C])
+
+    # Assert
+    (item,) = fake.posted[0]["result"]
+    assert (item["id"], item["group_id"], item["max_groups"], item["deselected"]) == (COURSE_A, [GROUP_C], 1, False)
+    assert item["groups"] == [{"group_id": GROUP_C, "deselected": False}, {"group_id": GROUP_A, "deselected": True}]
+    assert w.courses == ["Data Engineering"]
+
+
+@pytest.mark.parametrize(
+    ("course", "groups", "message"),
+    [
+        (COURSE_A, None, "pick one group of each type"),
+        (COURSE_A, [GROUP_A, GROUP_C], "several of: Группа"),
+        (COURSE_A, ["nope"], "not groups of"),
+        (COURSE_A, [GROUP_B], "no free places"),
+        (COURSE_B, [GROUP_A], "apply for the course first"),
+        ("unknown", None, "apply for the course first"),
+    ],
+)
+def test__choose_schedule__refused(course: str, groups: list[str] | None, message: str) -> None:
+    # Arrange
+    fake = FakeCourseSelect()
+
+    # Act / Assert
+    with pytest.raises(ValueError, match=message):
+        make_electives(fake).choose_schedule(course, groups)
+    assert fake.posted == []
+
+
+def test__choose_schedule__own_group_kept_even_if_full() -> None:
+    fake = FakeCourseSelect()
+    make_electives(fake).choose_schedule(COURSE_A, [GROUP_A])
+    assert fake.posted[0]["result"][0]["groups"] == [{"group_id": GROUP_A, "deselected": False}]
+
+
+def test__choose_schedule__single_group_per_type__picked(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange: the course has one group only
+    monkeypatch.setitem(fe.SCHEDULE, "data", fe.SCHEDULE["data"][:2])
+
+    # Act
+    w = make_electives(FakeCourseSelect()).choose_schedule(COURSE_A, dry_run=True)
+
+    # Assert
+    assert w.requests[0]["result"][0]["group_id"] == [GROUP_A]
+
+
+def test__choose_schedule__no_groups_published(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    monkeypatch.setattr(Electives, "schedule", lambda *_: [CourseSchedule(course_id=COURSE_A)])
+
+    # Act / Assert
+    with pytest.raises(ValueError, match="no study groups"):
+        make_electives(FakeCourseSelect()).choose_schedule(COURSE_A)
+
+
+def test__withdraw__course_with_groups() -> None:
+    # Arrange
+    fake = FakeCourseSelect()
+
+    # Act
+    w = make_electives(fake).withdraw(COURSE_A)
+
+    # Assert
+    assert w.sent is True
+    assert fake.posted == [
+        {"result": [{"id": COURSE_A, "deselected": True, "groups": [{"group_id": GROUP_A, "deselected": True}]}]}
+    ]
+
+
+@pytest.mark.parametrize("course", [COURSE_B, "unknown"])
+def test__withdraw__nothing_to_withdraw(course: str) -> None:
+    with pytest.raises(ValueError, match="no request to withdraw"):
+        make_electives(FakeCourseSelect()).withdraw([course])
+
+
+def test__withdraw__empty__refused() -> None:
+    with pytest.raises(ValueError, match="no courses"):
+        make_electives(FakeCourseSelect()).withdraw([])
 
 
 # ---------------------------------------------------------------- failures
@@ -713,6 +924,52 @@ def test__cli__login__via_adfs(
     assert json.loads((tmp_path / "electives.json").read_text())["token"] == TOKEN
 
 
+def test__cli__apply__dry_run(cli_fake: FakeCourseSelect, capsys: pytest.CaptureFixture[str]) -> None:
+    out = run(capsys, "electives", "apply", "cat-1", "--dry-run")
+    assert "dry run, nothing sent. apply: Venture Capital" in out
+    assert cli_fake.posted == []
+
+
+def test__cli__apply__yes__sent(cli_fake: FakeCourseSelect, capsys: pytest.CaptureFixture[str]) -> None:
+    out = run(capsys, "electives", "apply", "cat-1", "--yes")
+    assert out.startswith("sent. apply: Venture Capital")
+    assert len(cli_fake.posted) == 1
+
+
+def test__cli__write__no_terminal_without_yes__refused(
+    cli_fake: FakeCourseSelect, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(""))
+    with pytest.raises(SystemExit, match="pass --yes"):
+        cli.main(["electives", "withdraw", COURSE_A])
+    assert cli_fake.posted == []
+
+
+@pytest.mark.parametrize(("answer", "sent"), [("n", 0), ("да", 1)])
+def test__cli__write__asks_in_terminal(
+    cli_fake: FakeCourseSelect,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    answer: str,
+    sent: int,
+) -> None:
+    # Arrange
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _prompt: answer)
+
+    # Act
+    out = run(capsys, "electives", "choose-schedule", COURSE_A, "--group", GROUP_C)
+
+    # Assert
+    assert len(cli_fake.posted) == sent
+    assert ("not sent" in out) == (sent == 0)
+
+
+def test__cli__write__json(cli_fake: FakeCourseSelect, capsys: pytest.CaptureFixture[str]) -> None:
+    assert '"action": "withdraw"' in run(capsys, "electives", "--json", "withdraw", COURSE_A, "--dry-run")
+    assert '"sent": true' in run(capsys, "electives", "--json", "withdraw", COURSE_A, "--yes")
+
+
 def test__cli__expired__exits_with_hint(
     cli_fake: FakeCourseSelect, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -742,7 +999,10 @@ def mcp_tools(server: Any) -> dict[str, Any]:
     return {t.name: t for t in asyncio.run(server.list_tools())}
 
 
-def test__mcp__electives_tools__all_read_only() -> None:
+ELECTIVES_WRITES = {"electives_apply", "electives_choose_schedule", "electives_withdraw"}
+
+
+def test__mcp__electives_tools__reads_and_writes() -> None:
     # Act
     found = {n: t for n, t in mcp_tools(build_server()).items() if n.startswith("electives_")}
 
@@ -757,8 +1017,35 @@ def test__mcp__electives_tools__all_read_only() -> None:
         "electives_list_magolego",
         "electives_get_request_history",
         "electives_get_schedule",
+        *ELECTIVES_WRITES,
     }
-    assert all(t.annotations.read_only_hint is True for t in found.values())
+    assert all(t.annotations.read_only_hint is True for n, t in found.items() if n not in ELECTIVES_WRITES)
+    assert all(found[n].annotations.destructive_hint is True for n in ELECTIVES_WRITES)
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "needle"),
+    [
+        ("electives_apply", {"course_ids": ["cat-1"], "dry_run": True}, '"sent": false'),
+        ("electives_choose_schedule", {"course_id": COURSE_A, "group_ids": [GROUP_C]}, '"sent": true'),
+        ("electives_withdraw", {"course_ids": [COURSE_A], "dry_run": True}, '"deselected": true'),
+    ],
+)
+def test__mcp__electives_writes(name: str, args: dict[str, Any], needle: str) -> None:
+    # Arrange
+    server = build_server(electives=make_electives(FakeCourseSelect()))
+
+    # Act
+    res = asyncio.run(server.call_tool(name, args))
+
+    # Assert
+    assert needle in res.content[0].text
+
+
+def test__mcp__electives_write__refusal_is_readable() -> None:
+    server = build_server(electives=make_electives(FakeCourseSelect()))
+    with pytest.raises(ToolError, match="already a request"):
+        asyncio.run(server.call_tool("electives_apply", {"course_ids": [COURSE_A]}))
 
 
 @pytest.mark.parametrize(

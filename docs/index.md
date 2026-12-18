@@ -30,7 +30,7 @@ courseselect.hse.ru и единый вход saml.hse.ru.
 | Оценка преподавания (СОП): раунды, вопросы, отправка (выключена по умолчанию) | `Sop().events()`, `form()`, `submit()` | `sop list\|form\|submit` | `sop_*` |
 | Обращения в сервис-деск pmo.hse.ru: статусы, ответы, формы заявок | `ServiceDesk().requests()` и др. | `desk …` | `servicedesk_*` |
 | Личный кабинет lk.hse.ru: расписание, программы, стипендии, уведомления, все заявки | `Lk().schedule()` и др. | `lk …` | `lk_*` |
-| Курсы по выбору: статусы заявок, план, расписание | `Electives().courses()` и др. | `electives …` | `electives_*` |
+| Курсы по выбору: каталоги, заявки, выбор расписания, отзыв | `Electives().apply()` и др. | `electives …` | `electives_*` |
 
 ## Установка
 

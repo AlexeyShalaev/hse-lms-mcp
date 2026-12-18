@@ -364,15 +364,16 @@ def mcp_tools(server: Any) -> dict[str, Any]:
     return {t.name: t for t in asyncio.run(server.list_tools())}
 
 
-def test__mcp__sop_submit__only_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+def test__mcp__sop_submit__on_unless_switched_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("HSE_LMS_ALLOW_SOP_SUBMIT", raising=False)
+    monkeypatch.delenv("HSE_LMS_DISABLED_TOOLS", raising=False)
     found = mcp_tools(build_server())
     assert {"sop_list_events", "sop_get_form"} <= set(found)
     assert found["sop_get_form"].annotations.read_only_hint is True
-    assert "sop_submit" not in found
-    assert "sop_submit" not in mcp_tools(build_server(allow_submit=True))
-    monkeypatch.setenv("HSE_LMS_ALLOW_SOP_SUBMIT", "1")
-    assert mcp_tools(build_server())["sop_submit"].annotations.destructive_hint is True
+    assert found["sop_submit"].annotations.destructive_hint is True
+    assert "sop_submit" not in mcp_tools(build_server(allow_sop_submit=False))
+    monkeypatch.setenv("HSE_LMS_ALLOW_SOP_SUBMIT", "0")
+    assert "sop_submit" not in mcp_tools(build_server())
 
 
 def test__mcp__sop_read_tools() -> None:

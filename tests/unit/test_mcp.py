@@ -25,15 +25,83 @@ def call(server: Any, name: str, args: dict[str, Any]) -> Any:
     return asyncio.run(server.call_tool(name, args))
 
 
-def test__tools__submit__only_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Arrange
-    monkeypatch.delenv("HSE_LMS_ALLOW_SUBMIT", raising=False)
+@pytest.fixture
+def no_tool_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("HSE_LMS_ALLOW_SUBMIT", "HSE_LMS_ALLOW_SOP_SUBMIT", "HSE_LMS_DISABLED_TOOLS", "HSE_LMS_READ_ONLY"):
+        monkeypatch.delenv(name, raising=False)
 
-    # Act / Assert
+
+WRITE_TOOLS = {"submit_assignment", "sop_submit", "electives_apply", "electives_choose_schedule", "electives_withdraw"}
+
+
+def test__tools__writes_on_by_default__destructive(no_tool_env: None) -> None:
+    # Act
+    found = {t.name: t for t in asyncio.run(build_server().list_tools())}
+
+    # Assert
+    assert set(found) >= WRITE_TOOLS
+    assert all(found[n].annotations.destructive_hint is True for n in WRITE_TOOLS)
+
+
+def test__tools__submit__switched_off(no_tool_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert "submit_assignment" not in tools(build_server(allow_submit=False))
+    monkeypatch.setenv("HSE_LMS_ALLOW_SUBMIT", "0")
     assert "submit_assignment" not in tools(build_server())
-    assert "submit_assignment" in tools(build_server(allow_submit=True))
-    monkeypatch.setenv("HSE_LMS_ALLOW_SUBMIT", "1")
-    assert "submit_assignment" in tools(build_server())
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "env", "gone", "kept"),
+    [
+        ({"read_only": True}, {}, WRITE_TOOLS, {"whoami", "download_file", "electives_list_courses"}),
+        ({}, {"HSE_LMS_READ_ONLY": "1"}, WRITE_TOOLS, {"whoami"}),
+        (
+            {"disabled_tools": "electives_*, whoami"},
+            {},
+            {"electives_apply", "electives_whoami", "whoami"},
+            {"sop_submit"},
+        ),
+        ({"disabled_tools": ["lk_get_schedule"]}, {}, {"lk_get_schedule"}, {"lk_list_news", "electives_apply"}),
+        ({}, {"HSE_LMS_DISABLED_TOOLS": "sop_*,submit_assignment"}, {"sop_submit", "sop_get_form"}, {"lk_get_profile"}),
+        ({"disabled_tools": ""}, {"HSE_LMS_DISABLED_TOOLS": "whoami"}, set(), {"whoami"}),
+    ],
+)
+def test__tools__switched_off_by_config(
+    no_tool_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    kwargs: dict[str, Any],
+    env: dict[str, str],
+    gone: set[str],
+    kept: set[str],
+) -> None:
+    # Arrange
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+
+    # Act
+    names = tools(build_server(**kwargs))
+
+    # Assert
+    assert not (gone & set(names))
+    assert kept <= set(names)
+
+
+def test__cli__disable_tools_flag(no_tool_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(mcp_server, "build_server", lambda **kw: seen.update(kw) or _Stop())
+
+    # Act
+    with pytest.raises(SystemExit):
+        mcp_server.run(["--disable-tools", "electives_apply", "--read-only"])
+
+    # Assert
+    assert seen["disabled_tools"] == "electives_apply"
+    assert seen["read_only"] is True
+
+
+class _Stop:
+    def run(self, transport: str) -> None:
+        raise SystemExit(0)
 
 
 def test__tools__read_tools__annotated_read_only() -> None:

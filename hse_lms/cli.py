@@ -19,7 +19,7 @@ from .config import keyring_set, private_write
 from .electives import Electives
 from .errors import LmsError
 from .lk import Lk
-from .models import Deadline
+from .models import Deadline, ElectivesWrite
 from .servicedesk import ServiceDesk
 from .sop import Sop
 
@@ -390,6 +390,34 @@ def _el_schedule(el: Electives, a: argparse.Namespace) -> str:
     return "\n".join(lines)
 
 
+def _el_write(el: Electives, a: argparse.Namespace, act: Callable[[bool], ElectivesWrite]) -> str:
+    plan = act(True)
+    if a.json and a.dry_run:
+        return _dump(plan)
+    text = f"{plan.action}: " + "; ".join(plan.courses)
+    if a.dry_run:
+        return f"dry run, nothing sent. {text}\n{_dump(plan.requests)}"
+    if not a.yes:
+        if not sys.stdin.isatty():
+            sys.exit("refusing to change course requests without a terminal; pass --yes")
+        if input(f"{text}\nSend this to courseselect.hse.ru? [y/N] ").strip().lower() not in ("y", "yes", "д", "да"):
+            return "not sent"
+    done = act(False)
+    return _dump(done) if a.json else f"sent. {text}\n{done.note or ''}".rstrip()
+
+
+def _el_apply(el: Electives, a: argparse.Namespace) -> str:
+    return _el_write(el, a, lambda dry: el.apply(a.course_ids, op_id=a.op, dry_run=dry))
+
+
+def _el_choose(el: Electives, a: argparse.Namespace) -> str:
+    return _el_write(el, a, lambda dry: el.choose_schedule(a.course_id, a.group or None, op_id=a.op, dry_run=dry))
+
+
+def _el_withdraw(el: Electives, a: argparse.Namespace) -> str:
+    return _el_write(el, a, lambda dry: el.withdraw(a.course_ids, op_id=a.op, dry_run=dry))
+
+
 _EL_COMMANDS: dict[str, Callable[[Electives, argparse.Namespace], str]] = {
     "login": _el_login,
     "token": _el_token,
@@ -400,6 +428,9 @@ _EL_COMMANDS: dict[str, Callable[[Electives, argparse.Namespace], str]] = {
     "plan": _el_plan,
     "catalog": _el_catalog,
     "magolego": _el_magolego,
+    "apply": _el_apply,
+    "choose-schedule": _el_choose,
+    "withdraw": _el_withdraw,
     "history": _el_history,
     "schedule": _el_schedule,
 }
@@ -407,7 +438,7 @@ _EL_COMMANDS: dict[str, Callable[[Electives, argparse.Namespace], str]] = {
 
 def build_electives_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
-        prog="hse-lms electives", description="Course selection (courseselect.hse.ru / SmartWay), read-only"
+        prog="hse-lms electives", description="Course selection (courseselect.hse.ru / SmartWay)"
     )
     ap.add_argument("--host", help="courseselect.hse.ru (default) or smartway.hse.ru")
     ap.add_argument("--op", help="selection operation id, when you have several (see `ops`)")
@@ -431,6 +462,19 @@ def build_electives_parser() -> argparse.ArgumentParser:
     p.add_argument("--free", action="store_true", help="only courses with free places")
     p.add_argument("--limit", type=int, default=50, help="show at most this many (default 50)")
     p.add_argument("--slot", help="plan slot id, when the plan has several МагоЛего slots")
+    for name, text in (
+        ("apply", "apply for courses from `catalog` or `magolego`"),
+        ("withdraw", "withdraw course requests (the place is lost)"),
+    ):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("course_ids", nargs="+", help="course ids")
+        p.add_argument("--dry-run", action="store_true", help="only check and show what would be sent")
+        p.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    p = sub.add_parser("choose-schedule", help="pick the study groups of a course you have a request for")
+    p.add_argument("course_id")
+    p.add_argument("--group", action="append", help="group id from `schedule`, one per type; repeat")
+    p.add_argument("--dry-run", action="store_true", help="only check and show what would be sent")
+    p.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     sub.add_parser("history", help="status changes of your requests")
     p = sub.add_parser("schedule", help="class schedule of one course or of all your courses")
     p.add_argument("proposal_id", nargs="?", help="course id from `courses`; omit for all")
