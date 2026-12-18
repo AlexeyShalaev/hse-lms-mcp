@@ -19,7 +19,8 @@ from .config import keyring_set, private_write
 from .electives import CATALOG_TABS, Electives
 from .errors import LmsError
 from .lk import Lk
-from .models import Deadline, ElectivesWrite, SdWrite, VkrWork
+from .models import Deadline, ElectivesWrite, RuzLesson, SdWrite, VkrWork
+from .ruz import Ruz
 from .servicedesk import ServiceDesk
 from .sop import Sop
 from .vkr import Vkr
@@ -727,6 +728,87 @@ def vkr_main(argv: Sequence[str]) -> None:
             sys.exit(f"{type(e).__name__}: {e}")
 
 
+def _ruz_line(x: RuzLesson) -> str:
+    room = "online" if x.online and not x.auditorium else (x.auditorium or "-")
+    who = ", ".join(p.name for p in x.lecturers)
+    return f"{x.day:%a %d.%m} {x.begin}-{x.end} | {room:<8} | {x.kind or '':<14.14} | {x.discipline} | {who or '-'}"
+
+
+def _ruz_programs(r: Ruz, a: argparse.Namespace) -> str:
+    found = r.programs(a.query, level=a.level, limit=a.limit)
+    if a.json:
+        return _dump(found)
+    rows = [f"{p.title} | {p.level or '?'} | {p.campus or '?'} | {p.form or '?'} | {p.url}" for p in found]
+    return "\n".join(rows) or "nothing found"
+
+
+def _ruz_program(r: Ruz, a: argparse.Namespace) -> str:
+    tt = r.program(a.url)
+    if a.json:
+        return _dump(tt)
+    rows = [f"{tt.title} ({tt.campus or '?'})", tt.url]
+    for c in tt.courses:
+        rows += ["", f"{c.course}:", *(f"  {g.name} [{g.id}]" for g in c.groups)]
+    if tt.pairs:
+        rows += ["", "pairs: " + ", ".join(f"{p.number} {p.begin}-{p.end}" for p in tt.pairs)]
+    return "\n".join(rows)
+
+
+def _ruz_teachers(r: Ruz, a: argparse.Namespace) -> str:
+    found = r.teachers(a.query, limit=a.limit)
+    if a.json:
+        return _dump(found)
+    return "\n".join(f"[{t.person_id}] {t.name} | {'; '.join(t.positions) or '-'}" for t in found) or "nothing found"
+
+
+def _ruz_schedule(r: Ruz, a: argparse.Namespace) -> str:
+    lessons = r.schedule(a.kind, a.id, date.fromisoformat(a.start) if a.start else None, a.days)
+    if a.json:
+        return _dump(lessons)
+    return "\n".join(_ruz_line(x) for x in lessons) or "no lessons in this period"
+
+
+_RUZ_COMMANDS: dict[str, Callable[[Ruz, argparse.Namespace], str]] = {
+    "programs": _ruz_programs,
+    "program": _ruz_program,
+    "teachers": _ruz_teachers,
+    "schedule": _ruz_schedule,
+}
+
+
+def build_ruz_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        prog="hse-lms ruz", description="Public HSE class timetable (RUZ) of any group or teacher, no login"
+    )
+    ap.add_argument("--json", action="store_true", help="machine-readable output")
+    ap.add_argument("--en", action="store_true", help="English names where the site has them")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("programs", help="find a degree programme and its site")
+    p.add_argument("query", help="words of the programme name")
+    p.add_argument("--level", choices=("bachelor", "master"))
+    p.add_argument("--limit", type=int, default=20)
+    p = sub.add_parser("program", help="study groups of a programme with their timetable ids")
+    p.add_argument("url", help="programme site, e.g. https://www.hse.ru/ba/ami/")
+    p = sub.add_parser("teachers", help="find a teacher: staff page id for `schedule person`")
+    p.add_argument("query", help="at least 3 letters of the name")
+    p.add_argument("--limit", type=int, default=10)
+    p = sub.add_parser("schedule", help="lessons of a group or a teacher")
+    p.add_argument("kind", choices=("group", "lecturer", "person"), help="person = staff page id from `teachers`")
+    p.add_argument("id", type=int)
+    p.add_argument("--from", dest="start", help="first day, YYYY-MM-DD (default today)")
+    p.add_argument("--days", type=int, default=7, help="how many days, at most 366")
+    return ap
+
+
+def ruz_main(argv: Sequence[str]) -> None:
+    a = build_ruz_parser().parse_args(list(argv))
+    with Ruz(lang="en" if a.en else "ru") as r:
+        try:
+            print(_RUZ_COMMANDS[a.cmd](r, a))
+        except (LmsError, ValueError) as e:
+            sys.exit(f"{type(e).__name__}: {e}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="hse-lms", description="HSE SmartLMS and other HSE systems from the terminal")
     ap.add_argument(
@@ -841,6 +923,9 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--all", action="store_true", help="include the continuing-education marketplace")
     sub.add_parser("electives", help="course selection, courseselect.hse.ru (see `electives -h`)", add_help=False)
     sub.add_parser("vkr", help="public catalog of graduation theses, www.hse.ru/edu/vkr (see `vkr -h`)", add_help=False)
+    sub.add_parser(
+        "ruz", help="public class timetable of any group or teacher, no login (see `ruz -h`)", add_help=False
+    )
     sub.add_parser("mcp", help="run the MCP server (same as hse-lms-mcp)", add_help=False)
     return ap
 
@@ -857,6 +942,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     if args[:1] == ["vkr"]:
         vkr_main(args[1:])
+        return
+    if args[:1] == ["ruz"]:
+        ruz_main(args[1:])
         return
     a = build_parser().parse_args(args)
     lms = Lms(

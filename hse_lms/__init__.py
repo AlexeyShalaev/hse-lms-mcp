@@ -1,6 +1,7 @@
 """Unofficial SDK, CLI and MCP server for HSE SmartLMS (edu.hse.ru): courses, deadlines, grades, files, submissions;
 plus the personal cabinet (lk.hse.ru), teaching evaluation (lms.hse.ru/rt), service desk requests (pmo.hse.ru)
-course selection (courseselect.hse.ru) and the public catalog of graduation theses (www.hse.ru/edu/vkr)."""
+course selection (courseselect.hse.ru), the public catalog of graduation theses (www.hse.ru/edu/vkr) and the public
+class timetable of any group or teacher (the data of ruz.hse.ru, served by www.hse.ru)."""
 
 from .__version__ import __version__
 from .client import BASE_URL, FileInput, Lms
@@ -45,6 +46,15 @@ from .models import (
     ModuleDetail,
     PlanSection,
     Post,
+    RuzCourse,
+    RuzLecturer,
+    RuzLesson,
+    RuzModule,
+    RuzPair,
+    RuzProgram,
+    RuzProgramTimetable,
+    RuzRef,
+    RuzTeacher,
     ScheduleClass,
     ScheduleGroup,
     SdApproval,
@@ -78,6 +88,7 @@ from .models import (
     VkrPerson,
     VkrWork,
 )
+from .ruz import Ruz
 from .servicedesk import ServiceDesk
 from .sop import Sop
 from .vkr import Vkr
@@ -120,6 +131,16 @@ __all__ = [
     "ModuleDetail",
     "PlanSection",
     "Post",
+    "Ruz",
+    "RuzCourse",
+    "RuzLecturer",
+    "RuzLesson",
+    "RuzModule",
+    "RuzPair",
+    "RuzProgram",
+    "RuzProgramTimetable",
+    "RuzRef",
+    "RuzTeacher",
     "ScheduleClass",
     "ScheduleGroup",
     "SdApproval",

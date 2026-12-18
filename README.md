@@ -76,6 +76,7 @@ claude mcp add hse-lms -- uvx hse-lms-mcp
 | Личный кабинет lk.hse.ru: расписание, программы, стипендии, уведомления, все заявки | `Lk().schedule()` и др. | `lk …` | `lk_*` |
 | Курсы по выбору: каталоги, заявки, выбор расписания, отзыв | `Electives().apply()` и др. | `electives …` | `electives_*` |
 | Каталог ВКР www.hse.ru/edu/vkr: поиск, аннотации, полные тексты, без входа | `Vkr().search()` и др. | `vkr …` | `vkr_*` |
+| Расписание РУЗ любой группы или преподавателя, без входа | `Ruz().schedule()` и др. | `ruz …` | `ruz_*` |
 
 **Вход** двумя способами, их можно сочетать:
 
@@ -122,6 +123,7 @@ with Lms() as lms:  # или Lms(cookie="..."), Lms(username="...", password="..
 - [Личный кабинет](https://alexeyshalaev.github.io/hse-lms-mcp/guide/lk/): lk.hse.ru, только чтение
 - [Курсы по выбору](https://alexeyshalaev.github.io/hse-lms-mcp/guide/electives/): courseselect.hse.ru: каталоги, заявки, расписание
 - [Каталог ВКР](https://alexeyshalaev.github.io/hse-lms-mcp/guide/vkr/): www.hse.ru/edu/vkr, без входа
+- [Расписание РУЗ](https://alexeyshalaev.github.io/hse-lms-mcp/guide/ruz/): любая группа или преподаватель, без входа
 - [API](https://alexeyshalaev.github.io/hse-lms-mcp/reference/)
 
 ## Разработка

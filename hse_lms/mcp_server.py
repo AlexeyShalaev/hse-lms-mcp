@@ -60,6 +60,10 @@ from .models import (
     LkProfile,
     LkSection,
     ModuleDetail,
+    RuzLesson,
+    RuzProgram,
+    RuzProgramTimetable,
+    RuzTeacher,
     SdApproval,
     SdField,
     SdRequest,
@@ -79,6 +83,7 @@ from .models import (
     VkrPage,
     VkrWork,
 )
+from .ruz import Ruz
 from .servicedesk import ServiceDesk
 from .sop import Sop
 from .vkr import Vkr
@@ -119,6 +124,11 @@ vkr_* tools search the public catalog of HSE graduation theses (ВКР, www.hse.
 works): vkr_search by title words, student, supervisor, faculty, programme, year, level, grade; vkr_get_work for the
 abstract and the full-text link; vkr_download_work saves the full text when the author published it. Names of
 faculties and programmes are matched by vkr_search itself; vkr_list_filters shows them. Do not crawl all pages.
+ruz_* tools read the public HSE class timetable (РУЗ, served by www.hse.ru, no login) of any study group or teacher.
+For the user's own timetable prefer lk_get_schedule. A group: ruz_search_programs (programme name), then
+ruz_get_program(url) for its groups with ids, then ruz_get_schedule(kind='group', id). A teacher: ruz_search_teachers,
+then ruz_get_schedule(kind='person', id=person_id); lessons also carry lecturer ids for kind='lecturer'. Rooms and
+individual student timetables are not public.
 """  # noqa: RUF001
 
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
@@ -193,6 +203,7 @@ def build_server(
     lms: Lms | None = None,
     electives: Electives | None = None,
     vkr: Vkr | None = None,
+    ruz: Ruz | None = None,
 ) -> MCPServer:
     """Build the MCP server. The client is created lazily on the first tool call.
 
@@ -205,6 +216,7 @@ def build_server(
         lms: a ready client (tests, embedding); by default one is built from the environment.
         electives: a ready course selection client; by default one is built from the environment.
         vkr: a ready client for the theses catalog (tests); by default a new one.
+        ruz: a ready client for the public timetable (tests); by default a new one.
     """
     submit = not _env_off("HSE_LMS_ALLOW_SUBMIT") if allow_submit is None else allow_submit
     downloads = download_dir or Path(os.environ.get("HSE_LMS_DOWNLOAD_DIR", "~/Downloads/hse-lms")).expanduser()
@@ -217,6 +229,7 @@ def build_server(
     cabinets: dict[str, Lk] = {}
     picks: dict[str, Electives] = {}
     theses: dict[str, Vkr] = {}
+    timetables: dict[str, Ruz] = {}
     guard = threading.Lock()
 
     def client() -> Lms:
@@ -257,6 +270,12 @@ def build_server(
             if "vkr" not in theses:
                 theses["vkr"] = vkr or Vkr()
             return theses["vkr"]
+
+    def timetable() -> Ruz:
+        with guard:
+            if "ruz" not in timetables:
+                timetables["ruz"] = ruz or Ruz()
+            return timetables["ruz"]
 
     server = MCPServer(
         "hse-lms",
@@ -768,6 +787,51 @@ def build_server(
         """Download the published full text of a thesis into the server's download directory."""
         p = catalog().download(work_id, downloads / "vkr")
         return DownloadResult(path=str(p), name=p.name, size=p.stat().st_size)
+
+    @tool(annotations=READ)
+    @_explain
+    def ruz_search_programs(
+        query: Annotated[str, Field(min_length=1, description="Words of the programme name")],
+        level: Annotated[Literal["bachelor", "master"] | None, Field(description="Degree level")] = None,
+        limit: Annotated[int, Field(ge=1, le=100)] = 20,
+    ) -> list[RuzProgram]:
+        """Find HSE degree programmes on every campus by name; url goes to ruz_get_program."""
+        return timetable().programs(query, level=level, limit=limit)
+
+    @tool(annotations=READ)
+    @_explain
+    def ruz_get_program(
+        url: Annotated[
+            str, Field(description="Programme site from ruz_search_programs, e.g. https://www.hse.ru/ba/ami/")
+        ],
+    ) -> RuzProgramTimetable:
+        """Study groups of a programme by year of study with their timetable ids, the campus class times (pairs) and
+        the study modules with dates."""
+        return timetable().program(url)
+
+    @tool(annotations=READ)
+    @_explain
+    def ruz_search_teachers(
+        query: Annotated[str, Field(min_length=3, description="At least 3 letters of the name, surname is enough")],
+        limit: Annotated[int, Field(ge=1, le=100)] = 10,
+    ) -> list[RuzTeacher]:
+        """Find HSE staff by name with their positions; person_id goes to ruz_get_schedule(kind='person')."""
+        return timetable().teachers(query, limit=limit)
+
+    @tool(annotations=READ)
+    @_explain
+    def ruz_get_schedule(
+        kind: Annotated[
+            Literal["group", "lecturer", "person"],
+            Field(description="group: id from ruz_get_program; lecturer: lecturer id from a lesson; person: person_id"),
+        ],
+        id: Annotated[int, Field(description="Id of that kind")],
+        start: Annotated[date | None, Field(description="First day, YYYY-MM-DD; today by default")] = None,
+        days: Annotated[int, Field(ge=1, le=366, description="How many days")] = 7,
+    ) -> list[RuzLesson]:
+        """Public timetable of any study group or teacher: day, time, discipline, kind, room, building, teachers,
+        groups, online links. An empty list means no classes in the period or an unknown id."""
+        return timetable().schedule(kind, id, start, days)
 
     if submit:
 
