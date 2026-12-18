@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.9.0...hse-lms-mcp-v0.10.0) (2026-12-18)
+
+
+### Features
+
+* plugins for Claude Code, Claude Desktop and Codex ([#29](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/29)) ([903d0d3](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/903d0d38dbb0487d4d7cc34957f3fb204f0b5386))
+
 ## [0.9.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.8.0...hse-lms-mcp-v0.9.0) (2026-12-18)
 
 
