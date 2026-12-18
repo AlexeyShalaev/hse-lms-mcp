@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.3.1...hse-lms-mcp-v0.4.0) (2026-12-18)
+
+
+### Features
+
+* read-only course selection (courseselect.hse.ru) ([#7](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/7)) ([7784401](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/77844011f7febe3fb363946bb0d1cc45a6b209cb))
+
 ## [0.3.1](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.3.0...hse-lms-mcp-v0.3.1) (2026-12-17)
 
 
