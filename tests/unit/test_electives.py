@@ -527,7 +527,7 @@ def test__schedule__one_course__groups_mine_first_classes_sorted() -> None:
     # Assert
     assert (res.course_id, res.name, res.status) == (COURSE_A, "Data Engineering", "Включена в ИУП")
     assert [(g.id, g.name, g.mine, g.status, g.quota) for g in res.groups] == [
-        (GROUP_A, "DE_G_1", True, "Включена в ИУП", 3),
+        (GROUP_A, "DE_G_1", True, "Включена в ИУП", 1),
         (GROUP_B, "DE_G_2", False, None, 0),
         (GROUP_C, "DE_G_3", False, None, 5),
     ]
@@ -630,7 +630,7 @@ def test__apply__second_call_within_30s__refused() -> None:
     [
         (COURSE_A, "already a request"),
         ("pool-2", "no free places"),
-        ("nowhere", "neither in the факультативы catalog nor in МагоЛего"),
+        ("nowhere", "not on offer in any catalog tab, МагоЛего or the minor: nowhere"),
     ],
 )
 def test__apply__refused_before_sending(course: str, message: str) -> None:
@@ -849,13 +849,18 @@ def run(capsys: pytest.CaptureFixture[str], *argv: str) -> str:
         (["courses"], "Включена в ИУП"),
         (["courses", "--all"], "Not Requested"),
         (["plan"], "  Electives (12 cr.)"),
-        (["plan"], "- Data Engineering (6 cr., modules 3,4; Предмет по выбору)"),
+        (["plan"], "- Data Engineering (6 cr., modules 3,4; Предмет по выбору; free 5)"),
         (["history"], "Data Engineering"),
-        (["schedule", COURSE_A], " * DE_G_1 (Группа; places 3; Включена в ИУП)"),
+        (["schedule", COURSE_A], " * DE_G_1 (Группа; places 1; in group 2; waiting 4; Включена в ИУП)"),
         (["schedule", COURSE_A], "2 classes, 12.01-19.01.2027: Tue 18:10"),
         (["schedule", COURSE_A, "--classes"], "Tue 12.01.2027 18:10-19:30  Лекция  R101"),
         (["schedule", COURSE_B], "no classes published"),
-        (["catalog"], "tab 3, stage 1, wave 2; 2 of 2 courses"),
+        (["catalog"], "tab 3 (Факультативы), stage 1, wave 2; 2 of 2 courses"),
+        (["catalog"], "free  12  Venture Capital"),
+        (["catalog", "--tab", "6"], "tab 6 (Дополнительные дисциплины)"),
+        (["minor"], '"tree_minor": []'),
+        (["minor", "--slot", fe.MINOR_SLOT], "free   4  Minor Course  [minor-1]"),
+        (["--json", "minor", "--slot", fe.MINOR_SLOT], '"tab_id": 8'),
         (["catalog"], "Paid Course  (Пермь; PAID; min grade 7)"),
         (["catalog", "--module", "3"], "1 of 2 courses"),
         (["magolego"], "3 cr  m3     free  78  Fast MVP"),
@@ -1013,6 +1018,7 @@ def test__mcp__electives_tools__reads_and_writes() -> None:
         "electives_get_campaign",
         "electives_list_courses",
         "electives_get_study_plan",
+        "electives_get_minor",
         "electives_list_catalog",
         "electives_list_magolego",
         "electives_get_request_history",
@@ -1090,3 +1096,95 @@ def test__mcp__default_client_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     # Act / Assert
     with pytest.raises(ToolError, match="HSE_LMS_ELECTIVES_TOKEN"):
         asyncio.run(server.call_tool("electives_whoami", {}))
+
+
+# ---------------------------------------------------------------- all tabs, minor, group load
+
+
+def test__catalog__places_from_quota_call() -> None:
+    res = make_electives(FakeCourseSelect()).catalog(3)
+    assert {c.id: c.places for c in res.courses} == {"cat-1": 12, "cat-2": 0}
+    assert res.total == 2
+
+
+def test__catalog__empty_tab__no_quota_call() -> None:
+    fake = FakeCourseSelect()
+    assert make_electives(fake).catalog(2).courses == []
+    assert not any(r.url.path.endswith("disciplines2_q") for r in fake.calls)
+
+
+def test__study_plan__places_on_courses() -> None:
+    plan = make_electives(FakeCourseSelect()).study_plan()
+    assert {s.course_id: s.places for s in plan.sections if s.kind == "course"} == {COURSE_A: 5, fe.SLOT: None}
+
+
+def test__schedule__group_load_from_peo() -> None:
+    fake = FakeCourseSelect()
+    (sched,) = make_electives(fake).schedule(COURSE_A)
+    a = next(g for g in sched.groups if g.id == GROUP_A)
+    c = next(g for g in sched.groups if g.id == fe.GROUP_C)
+    assert (a.quota, a.filled, a.waiting) == (1, 2, 4)
+    assert (c.quota, c.filled) == (5, None)
+    peo = [r for r in fake.calls if r.url.path.endswith("/schedule/peo")]
+    assert json.loads(peo[0].content) == [COURSE_A]
+
+
+def test__apply__other_tab__found_and_sent_with_its_tab() -> None:
+    fake = FakeCourseSelect()
+    res = make_electives(fake).apply(["add-1", "cat-1"], dry_run=True)
+    assert res.requests == [
+        {"result": [{"id": "cat-1", "deselected": False}], "tab_id": 3},
+        {"result": [{"id": "add-1", "deselected": False}], "tab_id": 6},
+    ]
+    assert res.courses == ["Extra Course", "Venture Capital"]
+
+
+def test__apply__only_given_tab__other_tabs_not_searched() -> None:
+    el = make_electives(FakeCourseSelect())
+    with pytest.raises(ValueError, match="not on offer in catalog tab 3: add-1"):
+        el.apply(["add-1"], tab_id=3, dry_run=True)
+
+
+def test__apply__minor__tab_8_with_parent() -> None:
+    res = make_electives(FakeCourseSelect()).apply(
+        ["minor-1"], minor_slot=fe.MINOR_SLOT, minor_parent="9", dry_run=True
+    )
+    assert res.requests == [{"result": [{"id": "minor-1", "deselected": False}], "tab_id": 8, "parent_id": "9"}]
+
+
+def test__apply__minor_slot_without_parent__value_error() -> None:
+    with pytest.raises(ValueError, match="minor_parent"):
+        make_electives(FakeCourseSelect()).apply(["minor-1"], minor_slot=fe.MINOR_SLOT, dry_run=True)
+
+
+def test__minor_plan__chosen_minor_and_slots() -> None:
+    fake = FakeCourseSelect(minor_chosen=[{"id": "m-1", "name": "Minor"}])
+    plan = make_electives(fake).minor_plan()
+    assert plan["tree_minor"] == [{"id": fe.MINOR_SLOT, "id_sp": 9}]
+    assert plan["selectedminor_o"][0]["id"] == "m-1"
+
+
+def test__minor__unknown_slot__lms_error() -> None:
+    with pytest.raises(LmsError, match="no such minor"):
+        make_electives(FakeCourseSelect()).minor("nope")
+
+
+def test__courses__minor_rows_merged() -> None:
+    fake = FakeCourseSelect(minor_rows=[{"id": "minor-1", "name": "Minor Course", "enroll_status_name": "Принята"}])
+    courses = {c.id: c for c in make_electives(fake).courses().courses}
+    assert courses["minor-1"].status == "Принята"
+
+
+def test__mcp__electives_get_minor_and_apply_options() -> None:
+    server = build_server(electives=make_electives(FakeCourseSelect()), disabled_tools="", read_only=False)
+
+    def text(name: str, args: dict[str, Any]) -> str:
+        return "\n".join(c.text for c in asyncio.run(server.call_tool(name, args)).content)
+
+    assert '"tree_minor"' in text("electives_get_minor", {})
+    assert "Minor Course" in text("electives_get_minor", {"slot_id": fe.MINOR_SLOT})
+    out = text(
+        "electives_apply",
+        {"course_ids": ["minor-1"], "minor_slot": fe.MINOR_SLOT, "minor_parent": "9", "dry_run": True},
+    )
+    assert '"tab_id": 8' in out or '"tab_id":8' in out

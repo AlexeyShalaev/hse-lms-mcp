@@ -486,13 +486,19 @@ def build_server(
     @tool(annotations=READ)
     @_explain
     def electives_list_catalog(
-        tab_id: Annotated[int, Field(description="Catalog tab; 3 = факультативы (free electives)")] = 3,
+        tab_id: Annotated[
+            int,
+            Field(
+                description="Catalog tab: 1 по выбору (own plan), 3 факультативы, 5 английский язык, "
+                "6 дополнительные дисциплины; 2 and 4 are unnamed"
+            ),
+        ] = 3,
         op_id: Annotated[
             str | None, Field(description="Selection operation id; only when the student has several")
         ] = None,
     ) -> ElectiveCatalog:
         """Courses on offer in one catalog tab, by default the факультативы from the whole university: credits,
-        modules, campus, faculty, whether it is paid, the minimum grade. Pass a course id to
+        modules, campus, faculty, whether it is paid, the minimum grade, free places. Pass a course id to
         electives_get_schedule to see when it meets."""
         return choice().catalog(tab_id, op_id)
 
@@ -522,6 +528,21 @@ def build_server(
             and (not search or search.lower() in f"{c.name} {c.faculty}".lower())
         ]
         return res.model_copy(update={"courses": rows[:limit], "total": len(rows)})
+
+    @tool(annotations=READ)
+    @_explain
+    def electives_get_minor(
+        slot_id: Annotated[
+            str | None, Field(description="Minor slot id; omit to get the minor plan with its slots")
+        ] = None,
+        op_id: Annotated[
+            str | None, Field(description="Selection operation id; only when the student has several")
+        ] = None,
+    ) -> ElectiveCatalog | dict[str, Any]:
+        """The student's minor: without slot_id the minor plan as the site returns it (chosen minor, its slots
+        with id and id_sp, free places); with slot_id the courses on offer for that slot with free places.
+        Empty for students without a minor. Apply with electives_apply(minor_slot=id, minor_parent=id_sp)."""
+        return choice().minor(slot_id, op_id) if slot_id else choice().minor_plan(op_id)
 
     @tool(annotations=READ)
     @_explain
@@ -673,17 +694,33 @@ def build_server(
     def electives_apply(
         course_ids: Annotated[
             list[str],
-            Field(min_length=1, description="Course ids from electives_list_catalog or electives_list_magolego"),
+            Field(
+                min_length=1,
+                description="Course ids from electives_list_catalog, electives_list_magolego or electives_get_minor",
+            ),
         ],
         dry_run: Annotated[bool, Field(description="Only check and show what would be sent")] = False,
+        tab_id: Annotated[
+            int | None, Field(description="Look only in this catalog tab; by default every tab and МагоЛего")
+        ] = None,
+        minor_slot: Annotated[str | None, Field(description="Minor slot id from electives_get_minor")] = None,
+        minor_parent: Annotated[str | None, Field(description="That minor slot's id_sp")] = None,
         op_id: Annotated[
             str | None, Field(description="Selection operation id; only when the student has several")
         ] = None,
     ) -> ElectivesWrite:
-        """Apply for courses (факультативы or МагоЛего) on courseselect.hse.ru. Real action on the user's record:
-        confirm first. Places go first come, first served; at most 10 requests in processing; one application
-        every 30 s. Once a request is 'Принята', pick its groups with electives_choose_schedule."""
-        return choice().apply(course_ids, op_id=op_id, dry_run=dry_run)
+        """Apply for courses (any catalog tab, МагоЛего or a minor slot) on courseselect.hse.ru. Real action on
+        the user's record: confirm first. Places go first come, first served; at most 10 requests in
+        processing; one application every 30 s. Once a request is 'Принята', pick its groups with
+        electives_choose_schedule."""
+        return choice().apply(
+            course_ids,
+            tab_id=tab_id,
+            minor_slot=minor_slot,
+            minor_parent=minor_parent,
+            op_id=op_id,
+            dry_run=dry_run,
+        )
 
     @tool(annotations=SUBMIT)
     @_explain

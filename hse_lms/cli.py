@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from .client import Lms
 from .config import keyring_set, private_write
-from .electives import Electives
+from .electives import CATALOG_TABS, Electives
 from .errors import LmsError
 from .lk import Lk
 from .models import Deadline, ElectivesWrite, VkrWork
@@ -299,7 +299,9 @@ def _el_catalog(el: Electives, a: argparse.Namespace) -> str:
     if a.json:
         return _dump(res)
     rows = [c for c in res.courses if not a.module or a.module in c.modules]
-    lines = [f"tab {res.tab_id}, stage {res.stage}, wave {res.wave}; {len(rows)} of {len(res.courses)} courses"]
+    name = CATALOG_TABS.get(res.tab_id or 0, "")
+    head = f"tab {res.tab_id}{f' ({name})' if name else ''}, stage {res.stage}, wave {res.wave}"
+    lines = [f"{head}; {len(rows)} of {len(res.courses)} courses"]
     for c in sorted(rows, key=lambda c: (c.modules, c.name or "")):
         mods = ",".join(map(str, c.modules)) or "?"
         flags = "; ".join(
@@ -313,7 +315,23 @@ def _el_catalog(el: Electives, a: argparse.Namespace) -> str:
             if x
         )
         cr = f"{c.credits:g}" if c.credits is not None else "?"
-        lines.append(f"{cr:>3} cr  m{mods:<5} {c.name or '?'}{f'  ({flags})' if flags else ''}  [{c.id}]")
+        free = f"{c.places}" if c.places is not None else "?"
+        lines.append(
+            f"{cr:>3} cr  m{mods:<5} free {free:>3}  {c.name or '?'}{f'  ({flags})' if flags else ''}  [{c.id}]"
+        )
+    return "\n".join(lines)
+
+
+def _el_minor(el: Electives, a: argparse.Namespace) -> str:
+    if not a.slot:
+        return _dump(el.minor_plan(a.op))
+    res = el.minor(a.slot, a.op)
+    if a.json:
+        return _dump(res)
+    lines = [f"minor slot {res.slot_id}: {len(res.courses)} courses"]
+    for c in res.courses:
+        free = f"{c.places}" if c.places is not None else "?"
+        lines.append(f"free {free:>3}  {c.name or '?'}  [{c.id}]")
     return "\n".join(lines)
 
 
@@ -354,7 +372,8 @@ def _el_plan(el: Electives, a: argparse.Namespace) -> str:
         cr = f"{s.credits:g}" if s.credits is not None else "?"
         if s.kind == "course":
             mods = f", modules {','.join(map(str, s.modules))}" if s.modules else ""
-            lines.append(f"{pad}- {s.name} ({cr} cr.{mods}; {s.type or '?'})  [{s.course_id}]")
+            free = f"; free {s.places}" if s.places is not None else ""
+            lines.append(f"{pad}- {s.name} ({cr} cr.{mods}; {s.type or '?'}{free})  [{s.course_id}]")
         else:
             lines.append(f"{pad}{s.name} ({cr} cr.)")
     return "\n".join(lines)
@@ -376,7 +395,13 @@ def _el_schedule(el: Electives, a: argparse.Namespace) -> str:
             lines.append("  no classes published")
         for g in c.groups:
             mark = "*" if g.mine else " "
-            extra = "; ".join(x for x in (f"places {g.quota}" if g.quota is not None else "", g.status or "") if x)
+            parts = (
+                f"places {g.quota}" if g.quota is not None else "",
+                f"in group {g.filled}" if g.filled is not None else "",
+                f"waiting {g.waiting}" if g.waiting else "",
+                g.status or "",
+            )
+            extra = "; ".join(x for x in parts if x)
             lines.append(f" {mark} {g.name or g.id} ({g.type or '?'}{'; ' + extra if extra else ''})")
             for k in g.classes if a.classes else []:
                 when = f"{k.day:%a %d.%m.%Y}" if k.day else "?"
@@ -408,7 +433,18 @@ def _el_write(el: Electives, a: argparse.Namespace, act: Callable[[bool], Electi
 
 
 def _el_apply(el: Electives, a: argparse.Namespace) -> str:
-    return _el_write(el, a, lambda dry: el.apply(a.course_ids, op_id=a.op, dry_run=dry))
+    return _el_write(
+        el,
+        a,
+        lambda dry: el.apply(
+            a.course_ids,
+            tab_id=getattr(a, "tab", None),
+            minor_slot=getattr(a, "minor_slot", None),
+            minor_parent=getattr(a, "minor_parent", None),
+            op_id=a.op,
+            dry_run=dry,
+        ),
+    )
 
 
 def _el_choose(el: Electives, a: argparse.Namespace) -> str:
@@ -429,6 +465,7 @@ _EL_COMMANDS: dict[str, Callable[[Electives, argparse.Namespace], str]] = {
     "plan": _el_plan,
     "catalog": _el_catalog,
     "magolego": _el_magolego,
+    "minor": _el_minor,
     "apply": _el_apply,
     "choose-schedule": _el_choose,
     "withdraw": _el_withdraw,
@@ -454,8 +491,9 @@ def build_electives_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("courses", help="courses with your request status")
     p.add_argument("--all", action="store_true", help="also courses you have not requested")
     sub.add_parser("plan", help="your study plan: sections and courses")
-    p = sub.add_parser("catalog", help="courses on offer: факультативы (tab 3) by default")
-    p.add_argument("--tab", type=int, default=3, help="catalog tab id (3 = факультативы)")
+    p = sub.add_parser("catalog", help="courses on offer in a catalog tab: факультативы (tab 3) by default")
+    tabs = ", ".join(f"{k} = {v}" for k, v in CATALOG_TABS.items())
+    p.add_argument("--tab", type=int, default=3, help=f"catalog tab id: {tabs}")
     p.add_argument("--module", type=int, choices=range(1, 5), help="only courses that run in this module")
     p = sub.add_parser("magolego", help="МагоЛего: courses of other master's programmes with free places")
     p.add_argument("--search", help="substring of the course or faculty name")
@@ -463,12 +501,18 @@ def build_electives_parser() -> argparse.ArgumentParser:
     p.add_argument("--free", action="store_true", help="only courses with free places")
     p.add_argument("--limit", type=int, default=50, help="show at most this many (default 50)")
     p.add_argument("--slot", help="plan slot id, when the plan has several МагоЛего slots")
+    p = sub.add_parser("minor", help="your minor: the minor plan, or the courses of a minor slot")
+    p.add_argument("--slot", help="minor slot id from `minor` without arguments")
     for name, text in (
-        ("apply", "apply for courses from `catalog` or `magolego`"),
+        ("apply", "apply for courses from `catalog`, `magolego` or `minor`"),
         ("withdraw", "withdraw course requests (the place is lost)"),
     ):
         p = sub.add_parser(name, help=text)
         p.add_argument("course_ids", nargs="+", help="course ids")
+        if name == "apply":
+            p.add_argument("--tab", type=int, help="look only in this catalog tab (default: all tabs and МагоЛего)")
+            p.add_argument("--minor-slot", help="minor slot id (see `minor`), to apply for its courses")
+            p.add_argument("--minor-parent", help="the minor slot's id_sp (see `minor`)")
         p.add_argument("--dry-run", action="store_true", help="only check and show what would be sent")
         p.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     p = sub.add_parser("choose-schedule", help="pick the study groups of a course you have a request for")

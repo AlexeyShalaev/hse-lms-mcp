@@ -415,7 +415,7 @@ class CatalogCourse(BaseModel):
     paid: bool = Field(default=False, description="The course costs money ('paid' or 'ispaid' in the API)")
     min_grade: float | None = Field(default=None, description="Minimum grade required to apply, 0 = none")
     max_count: int | None = Field(default=None, description="How many students it takes")
-    places: int | None = Field(default=None, description="Free places left (МагоЛего quotas), when known")
+    places: int | None = Field(default=None, description="Free places left (quotas), when known")
     audience: str | None = Field(default=None, description="'aud_scope', e.g. 'для всех'")
     status: str | None = Field(default=None, description="The student's request status, if any")
     url: str | None = Field(default=None, description="The course programme page")
@@ -424,8 +424,10 @@ class CatalogCourse(BaseModel):
 
 class ElectiveCatalog(BaseModel):
     op_id: str
-    tab_id: int | None = Field(default=None, description="Catalog tab (3 = факультативы); None for МагоЛего")
-    slot_id: str | None = Field(default=None, description="МагоЛего: the plan slot the courses are offered for")
+    tab_id: int | None = Field(
+        default=None, description="Catalog tab (1 по выбору, 3 факультативы, 5 английский, 6 дополнительные, 8 minor)"
+    )
+    slot_id: str | None = Field(default=None, description="МагоЛего or minor: the slot the courses are offered for")
     stage: int | None = None
     wave: int | None = None
     credits_required: Any = None
@@ -464,6 +466,7 @@ class PlanSection(BaseModel):
     pool: bool = Field(
         default=False, description="A slot filled from the whole university's courses (МагоЛего): see `magolego`"
     )
+    places: int | None = Field(default=None, description="Free places left (courses only), when known")
 
 
 class StudyPlan(BaseModel):
@@ -492,6 +495,7 @@ class ScheduleGroup(BaseModel):
     name: str | None = None
     type: str | None = Field(default=None, description="'Группа' or 'Поток студентов'")
     quota: int | None = Field(default=None, description="Free places as the site shows them")
+    filled: int | None = Field(default=None, description="Students already in the group (schedule/peo)")
     waiting: int | None = None
     mine: bool = Field(default=False, description="The student is in this group (or has asked for it)")
     status: str | None = Field(default=None, description="The student's status in this group, if any")
