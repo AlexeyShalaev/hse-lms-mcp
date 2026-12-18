@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.6.0...hse-lms-mcp-v0.7.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* submit_assignment and sop_submit no longer need HSE_LMS_ALLOW_SUBMIT=1 / HSE_LMS_ALLOW_SOP_SUBMIT=1; set them to 0 or use HSE_LMS_DISABLED_TOOLS to keep them off.
+
+### Features
+
+* write tools for course selection; every MCP tool on by default, switchable off ([#20](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/20)) ([a2d6dd4](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/a2d6dd41e983e4422d00d507a8ff4e0de5d27dd0))
+
 ## [0.6.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.5.0...hse-lms-mcp-v0.6.0) (2026-12-18)
 
 
