@@ -316,6 +316,33 @@ def _el_catalog(el: Electives, a: argparse.Namespace) -> str:
     return "\n".join(lines)
 
 
+def _el_magolego(el: Electives, a: argparse.Namespace) -> str:
+    res = el.magolego(a.slot, a.op)
+    rows = [
+        c
+        for c in res.courses
+        if (not a.module or a.module in c.modules)
+        and (not a.free or (c.places or 0) > 0)
+        and (not a.search or a.search.lower() in f"{c.name} {c.faculty}".lower())
+    ]
+    if a.json:
+        return _dump(res.model_copy(update={"courses": rows}))
+    lines = [f"МагоЛего, slot {res.slot_id}; {len(rows)} of {len(res.courses)} courses"]
+    for c in sorted(rows, key=lambda c: (c.modules, c.name or ""))[: a.limit]:
+        mods = ",".join(map(str, c.modules)) or "?"
+        flags = "; ".join(
+            x for x in (c.campus if c.campus and c.campus != "Москва" else "", "PAID" if c.paid else "") if x
+        )
+        cr = f"{c.credits:g}" if c.credits is not None else "?"
+        free = f"{c.places}" if c.places is not None else "?"
+        lines.append(
+            f"{cr:>3} cr  m{mods:<5} free {free:>3}  {c.name or '?'}{f'  ({flags})' if flags else ''}  [{c.id}]"
+        )
+    if len(rows) > a.limit:
+        lines.append(f"... {len(rows) - a.limit} more; narrow with --search/--module/--free or raise --limit")
+    return "\n".join(lines)
+
+
 def _el_plan(el: Electives, a: argparse.Namespace) -> str:
     res = el.study_plan(a.op)
     if a.json:
@@ -372,6 +399,7 @@ _EL_COMMANDS: dict[str, Callable[[Electives, argparse.Namespace], str]] = {
     "courses": _el_courses,
     "plan": _el_plan,
     "catalog": _el_catalog,
+    "magolego": _el_magolego,
     "history": _el_history,
     "schedule": _el_schedule,
 }
@@ -397,6 +425,12 @@ def build_electives_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("catalog", help="courses on offer: факультативы (tab 3) by default")
     p.add_argument("--tab", type=int, default=3, help="catalog tab id (3 = факультативы)")
     p.add_argument("--module", type=int, choices=range(1, 5), help="only courses that run in this module")
+    p = sub.add_parser("magolego", help="МагоЛего: courses of other master's programmes with free places")
+    p.add_argument("--search", help="substring of the course or faculty name")
+    p.add_argument("--module", type=int, choices=range(1, 5), help="only courses that run in this module")
+    p.add_argument("--free", action="store_true", help="only courses with free places")
+    p.add_argument("--limit", type=int, default=50, help="show at most this many (default 50)")
+    p.add_argument("--slot", help="plan slot id, when the plan has several МагоЛего slots")
     sub.add_parser("history", help="status changes of your requests")
     p = sub.add_parser("schedule", help="class schedule of one course or of all your courses")
     p.add_argument("proposal_id", nargs="?", help="course id from `courses`; omit for all")

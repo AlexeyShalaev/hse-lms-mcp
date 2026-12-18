@@ -21,6 +21,7 @@ COURSE_A = "prop-a"
 COURSE_B = "prop-b"
 GROUP_A = "grp-a"
 GROUP_B = "grp-b"
+SLOT = "slot-mago"
 
 USER = {
     "minor_id_sp": None,
@@ -99,10 +100,43 @@ MYPLAN = {
                 "lang": "RU",
                 "pud": "https://example.invalid/pud",
             },
+            {
+                "id": SLOT,
+                "id_sp": 4,
+                "parent_id": 1,
+                "name": "Pool courses",
+                "credits": 6,
+                "type": "Предмет по выбору",
+                "period3": 1,
+                "period4": 1,
+                "ddp_plan_type": 11,
+                "is_show_ddp_button": 1,
+            },
         ],
     },
     "credits_required": 12,
 }
+POOL = {
+    "result": True,
+    "data": [
+        {
+            "id": "pool-1",
+            "name": "Fast MVP",
+            "credits": 3,
+            "campus": "Москва",
+            "faculty": "Faculty of CS",
+            "lang": "RU",
+            "period3": 1,
+            "ispaid": 0,
+            "is_paid": 0,
+            "audience_scope_name": "для всех кампусов НИУ ВШЭ",
+            "pud": "https://example.invalid/mvp",
+            "q_own": 200,
+        },
+        {"id": "pool-2", "name": "Law Seminar", "credits": 6, "faculty": "Faculty of Law", "period4": 1, "ispaid": 1},
+    ],
+}
+QUOTAS = {"result": True, "data": [{"id": "pool-1", "q": 78}, {"id": "pool-2", "q": 0}]}
 CATALOG = {
     "stage": 1,
     "wave": 2,
@@ -235,6 +269,10 @@ class FakeCourseSelect:
             "selected2_o": SELECTED_O,
             "myplan2": MYPLAN,
             "disciplines2": CATALOG if q.get("v_tab_id") == "3" else {"result": True, "data": []},
+            "getcourses_other_plans": POOL
+            if q.get("v_course_id") == SLOT
+            else {"result": False, "error": "Обратитесь к разработчику приложения"},
+            "get_courses_other_plans_quotas": QUOTAS if q.get("v_parent_id") == SLOT else {"result": True, "data": []},
             "get_student_requests_status_change": HISTORY,
             "get_student_group_requests_status_change": [],
         }

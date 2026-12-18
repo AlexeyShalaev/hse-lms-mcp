@@ -225,6 +225,7 @@ def _plan_node(s: dict[str, Any], levels: dict[Any, int]) -> PlanSection:
         modules=[m for m in range(1, 5) if _int(s.get(f"period{m}"))],
         lang=_str(s.get("lang")),
         url=_str(s.get("pud")),
+        pool=bool(_int(s.get("is_show_ddp_button"))),
     )
 
 
@@ -282,6 +283,45 @@ def _catalog_course(d: dict[str, Any]) -> CatalogCourse:
         status=_str(d.get("enroll_status_name")),
         url=_str(d.get("pud")),
         extra=_clean(d, _CATALOG_KEYS),
+    )
+
+
+_POOL_KEYS = {
+    "id",
+    "name",
+    "credits",
+    "campus",
+    "faculty",
+    "department",
+    "lang",
+    "online",
+    "ed_form",
+    "ispaid",
+    "is_paid",
+    "audience_scope_name",
+    "pud",
+    *(f"period{m}" for m in range(1, 5)),
+}
+
+
+def _pool_course(d: dict[str, Any], places: int | None) -> CatalogCourse:
+    return CatalogCourse(
+        id=str(d["id"]),
+        name=_str(d.get("name")),
+        credits=_float(d.get("credits")),
+        tab="МагоЛего",
+        campus=_str(d.get("campus")),
+        faculty=_str(d.get("faculty")),
+        department=_str(d.get("department")),
+        lang=_str(d.get("lang")),
+        format=_str(d.get("online")),
+        ed_form=_str(d.get("ed_form")),
+        modules=[m for m in range(1, 5) if _int(d.get(f"period{m}"))],
+        paid=bool(_int(d.get("ispaid")) or _int(d.get("is_paid"))),
+        audience=_str(d.get("audience_scope_name")),
+        places=places,
+        url=_str(d.get("pud")),
+        extra=_clean(d, _POOL_KEYS),
     )
 
 
@@ -658,6 +698,33 @@ class Electives:
             student_grade=head.get("student_grade"),
             courses=[_catalog_course(r) for r in _rows(d) if r.get("id") is not None],
         )
+
+    def magolego(self, slot_id: str | None = None, op_id: str | None = None) -> ElectiveCatalog:
+        """МагоЛего: courses of other master's programmes on offer for a pool slot of the plan
+        (``getcourses_other_plans`` + ``get_courses_other_plans_quotas`` for free places). Opens in wave 2.
+
+        Args:
+            slot_id: ``course_id`` of the plan node with ``pool=True``; by default the only such slot.
+        """
+        op = self.resolve_op(op_id)
+        if not slot_id:
+            slots = [s for s in self.study_plan(op).sections if s.pool and s.course_id]
+            if not slots:
+                raise LmsError("the study plan has no МагоЛего slot")
+            if len(slots) > 1:
+                listed = "; ".join(f"{s.course_id} = {s.name}" for s in slots)
+                raise ValueError(f"several МагоЛего slots, pass slot_id: {listed}")
+            slot_id = slots[0].course_id
+        params = self._params(op)
+        d = self.call("getcourses_other_plans", {**params, "v_course_id": str(slot_id)})
+        if isinstance(d, dict) and d.get("result") is False:
+            raise LmsError(f"getcourses_other_plans: {_str(d.get('error')) or 'refused'}")
+        quotas = {
+            str(r.get("id")): _int(r.get("q"))
+            for r in _rows(self.call("get_courses_other_plans_quotas", {**params, "v_parent_id": str(slot_id)}))
+        }
+        courses = [_pool_course(r, quotas.get(str(r["id"]))) for r in _rows(d) if r.get("id") is not None]
+        return ElectiveCatalog(op_id=op, slot_id=str(slot_id), total=len(courses), courses=courses)
 
     def study_plan(self, op_id: str | None = None) -> StudyPlan:
         """Sections of the curriculum as a tree (``myplan2``): ``parent_id`` points to the parent section."""
