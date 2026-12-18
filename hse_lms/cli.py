@@ -19,7 +19,7 @@ from .config import keyring_set, private_write
 from .electives import CATALOG_TABS, Electives
 from .errors import LmsError
 from .lk import Lk
-from .models import Deadline, ElectivesWrite, RuzLesson, SdWrite, VkrWork
+from .models import Deadline, ElectivesWrite, LkLesson, LkPerson, LkService, LkWrite, RuzLesson, SdWrite, VkrWork
 from .ruz import Ruz
 from .servicedesk import ServiceDesk
 from .sop import Sop
@@ -264,12 +264,7 @@ def _cmd_lk(lms: Lms, a: argparse.Namespace) -> str:
         return _dump(lk.profile())
     if a.lk_cmd == "schedule":
         lessons = lk.schedule(date.fromisoformat(a.start) if a.start else None, a.days)
-        if a.json:
-            return _dump(lessons)
-        return "\n".join(
-            f"{x.day:%a %d.%m} {x.begin}-{x.end} | {x.room or '-':<6} | {x.kind or '':<12.12} | {x.name}"
-            for x in lessons
-        )
+        return _dump(lessons) if a.json else _lessons_table(lessons)
     if a.lk_cmd == "grants":
         return _dump(lk.grants())
     if a.lk_cmd == "notifications":
@@ -288,8 +283,196 @@ def _cmd_lk(lms: Lms, a: argparse.Namespace) -> str:
             f"{c.system or '-':<12} {c.service or c.title}"
             for c in found
         )
-    found_sections = lk.sections(include_dpo=a.all)
-    return _dump(found_sections) if a.json else "\n".join(f"{x.id:>5}  {x.name}  ({x.url})" for x in found_sections)
+    if a.lk_cmd == "sections":
+        found_sections = lk.sections(include_dpo=a.all)
+        return _dump(found_sections) if a.json else "\n".join(f"{x.id:>5}  {x.name}  ({x.url})" for x in found_sections)
+    if a.lk_cmd in _LK_WRITES:
+        return _lk_write(lk, a)
+    return _LK_READS[a.lk_cmd](lk, a)
+
+
+def _lessons_table(lessons: list[LkLesson]) -> str:
+    return "\n".join(
+        f"{x.day:%a %d.%m} {x.begin}-{x.end} | {x.room or '-':<6} | {x.kind or '':<12.12} | {x.name}" for x in lessons
+    )
+
+
+def _service_line(x: LkService) -> str:
+    where = (
+        f"folder: {x.folder}" if x.folder else f"form: {x.form_slug} type {x.form_type}" if x.form_slug else x.url or ""
+    )
+    return f"{x.id or '':>6}  {x.name}  [{where}]" + (f"  ({x.path})" if x.path else "")
+
+
+def _person_line(p: LkPerson) -> str:
+    job = "; ".join(f"{x.position or '?'}, {x.unit or '?'}" for x in p.positions)
+    return f"{p.id or '':>8}  {p.name}  <{p.email or '-'}>  {job}"
+
+
+def _lk_next(lk: Lk, a: argparse.Namespace) -> str:
+    lessons = lk.next_classes()
+    return _dump(lessons) if a.json else _lessons_table(lessons) or "no classes ahead"
+
+
+def _lk_unread(lk: Lk, a: argparse.Namespace) -> str:
+    return str(lk.unread_count())
+
+
+def _lk_important(lk: Lk, a: argparse.Namespace) -> str:
+    return _dump(lk.important_notifications())
+
+
+def _lk_announcements(lk: Lk, a: argparse.Namespace) -> str:
+    res = lk.announcements(unread_only=a.unread, limit=a.limit)
+    if a.json:
+        return _dump(res)
+    lines = [f"{res.total} announcements"]
+    lines += [
+        f"{x.id:>6} {'*' if not x.read else ' '} {x.title}" + (f" | {x.summary}" if x.summary else "")
+        for x in res.items
+    ]
+    return "\n".join(lines)
+
+
+def _lk_news_item(lk: Lk, a: argparse.Namespace) -> str:
+    return _dump(lk.news_item(a.url))
+
+
+def _lk_contacts(lk: Lk, a: argparse.Namespace) -> str:
+    people = lk.contacts()
+    return _dump(people) if a.json else "\n".join(map(_person_line, people)) or "no contacts"
+
+
+def _lk_staff(lk: Lk, a: argparse.Namespace) -> str:
+    res = lk.staff(a.query, unit_id=a.unit, limit=a.limit, offset=a.offset)
+    return _dump(res) if a.json else "\n".join([f"{res.total} people", *map(_person_line, res.items)])
+
+
+def _lk_person(lk: Lk, a: argparse.Namespace) -> str:
+    ref = a.who.strip()
+    return _dump(lk.person(email=ref) if "@" in ref else lk.person(user_id=int(ref)))
+
+
+def _lk_units(lk: Lk, a: argparse.Namespace) -> str:
+    if a.search:
+        found = lk.search_units(a.search)
+    elif a.path is not None:
+        found = lk.unit_tree(a.path)
+    else:
+        found = lk.units(a.parent)
+    if a.json:
+        return _dump(found)
+    lines = []
+    for u in found:
+        lines.append(
+            f"{u.id:>6}  {u.name}  ({u.staff or 0} people)" + (f"  in {' / '.join(u.parents)}" if u.parents else "")
+        )
+        lines += [f"         {c.id:>6}  {c.name}" for c in u.children]
+    return "\n".join(lines)
+
+
+def _lk_services(lk: Lk, a: argparse.Namespace) -> str:
+    if a.search:
+        found = lk.search_services(a.search, limit=a.limit)
+    elif a.mine:
+        found = lk.my_services()
+    elif a.popular:
+        found = lk.popular_services(a.popular, limit=a.limit)
+    else:
+        cat = lk.services(a.folder)
+        if a.json:
+            return _dump(cat)
+        head = " / ".join(cat.breadcrumbs) or "catalog"
+        return "\n".join([head, *map(_service_line, cat.items)])
+    return _dump(found) if a.json else "\n".join(map(_service_line, found))
+
+
+def _lk_form(lk: Lk, a: argparse.Namespace) -> str:
+    form = lk.claim_form(a.service, a.type, all_fields=a.all)
+    if a.json:
+        return _dump(form)
+    lines = [f"form {form.slug}, type {form.form_type or '-'}: {len(form.fields)} of {form.total_fields} fields"]
+    if form.allowed is False or form.limit:
+        lines.append(f"limit: {form.limit or 'the site does not take a new request now'}")
+    for f in form.fields:
+        flags = ", ".join(
+            x
+            for x in ("required" if f.required else "", "filled by the site" if f.prefilled else "", f.component or "")
+            if x
+        )
+        lines.append(f"- {f.title} [{f.name}] ({flags})")
+        lines += [f"    {o.value}" for o in f.options]
+    lines.append(form.note or "")
+    return "\n".join(lines).rstrip()
+
+
+def _lk_faq(lk: Lk, a: argparse.Namespace) -> str:
+    if a.search:
+        found = lk.search_faq(a.search)
+        return _dump(found) if a.json else "\n\n".join(f"Q: {x.question}\nA: {x.answer}" for x in found)
+    res = lk.faq(a.category)
+    if a.json:
+        return _dump(res)
+    lines = [f"{c.url:<16} {c.title}" for c in res.categories]
+    lines += [f"Q: {x.question}\nA: {x.answer}\n" for x in res.items]
+    return "\n".join(lines)
+
+
+_LK_READS: dict[str, Callable[[Lk, argparse.Namespace], str]] = {
+    "next": _lk_next,
+    "unread": _lk_unread,
+    "important": _lk_important,
+    "announcements": _lk_announcements,
+    "news-item": _lk_news_item,
+    "contacts": _lk_contacts,
+    "staff": _lk_staff,
+    "person": _lk_person,
+    "units": _lk_units,
+    "services": _lk_services,
+    "form": _lk_form,
+    "faq": _lk_faq,
+}
+
+
+def _lk_act(lk: Lk, a: argparse.Namespace, dry: bool) -> LkWrite:
+    cmd = a.lk_cmd
+    if cmd == "mark-read":
+        return lk.mark_notification_read(a.id, dry_run=dry)
+    if cmd == "mark-announcement":
+        return lk.mark_announcement_read(a.id, read=not a.unread, dry_run=dry)
+    if cmd in ("add-contact", "remove-contact"):
+        act = lk.add_contact if cmd == "add-contact" else lk.remove_contact
+        return act(a.id, dry_run=dry)
+    if cmd in ("add-service", "remove-service"):
+        fav = lk.add_favorite_service if cmd == "add-service" else lk.remove_favorite_service
+        return fav(a.id, dry_run=dry)
+    text = Path(a.file).read_text() if a.file else a.text
+    if not text:
+        raise ValueError("give the text or --file")
+    return lk.send_feedback(text, topic=a.topic, dry_run=dry)
+
+
+_LK_WRITES = frozenset(
+    {"mark-read", "mark-announcement", "add-contact", "remove-contact", "add-service", "remove-service", "feedback"}
+)
+
+
+def _lk_write(lk: Lk, a: argparse.Namespace) -> str:
+    plan = _lk_act(lk, a, True)
+    if a.json and a.dry_run:
+        return _dump(plan)
+    text = f"{plan.action}: {plan.target}"
+    if plan.action == "feedback":
+        text += f"\n---\n{plan.body.get('text')}\n---\nsigned: {plan.body.get('fio')} <{plan.body.get('email')}>"
+    if a.dry_run:
+        return f"dry run, nothing sent. {text}"
+    if not a.yes:
+        if not sys.stdin.isatty():
+            sys.exit("refusing to change the personal cabinet without a terminal; pass --yes")
+        if input(f"{text}\nSend this to lk.hse.ru? [y/N] ").strip().lower() not in ("y", "yes", "д", "да"):
+            return "not sent"
+    done = _lk_act(lk, a, False)
+    return _dump(done) if a.json else f"sent. {text}" + (f"\n{done.note}" if done.note else "")
 
 
 _COMMANDS: dict[str, Callable[[Lms, argparse.Namespace], str]] = {
@@ -903,7 +1086,7 @@ def build_parser() -> argparse.ArgumentParser:
     for q in writes:
         q.add_argument("--dry-run", action="store_true", help="only check and show what would be sent")
         q.add_argument("--yes", action="store_true", help="do not ask for confirmation")
-    p = sub.add_parser("lk", help="your personal cabinet on lk.hse.ru: timetable, grants, requests, read-only")
+    p = sub.add_parser("lk", help="your personal cabinet on lk.hse.ru: timetable, requests, services, people")
     lk = p.add_subparsers(dest="lk_cmd", required=True)
     lk.add_parser("profile", help="name, roles and study programmes")
     q = lk.add_parser("schedule", help="timetable")
@@ -921,6 +1104,59 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--limit", type=int, default=100)
     q = lk.add_parser("sections", help="pages of the cabinet available to you")
     q.add_argument("--all", action="store_true", help="include the continuing-education marketplace")
+    lk.add_parser("next", help="classes of the nearest day with classes")
+    lk.add_parser("unread", help="number of unread notifications")
+    lk.add_parser("important", help="important unread notifications")
+    q = lk.add_parser("announcements", help="announcements for you")
+    q.add_argument("--unread", action="store_true")
+    q.add_argument("--limit", type=int, default=20)
+    q = lk.add_parser("news-item", help="full text of a news item published in the cabinet")
+    q.add_argument("url", help="its url from `news`")
+    lk.add_parser("contacts", help="people in your contacts")
+    q = lk.add_parser("staff", help="find employees by name or list a unit's staff")
+    q.add_argument("query", nargs="?")
+    q.add_argument("--unit", type=int, help="unit id from `units`")
+    q.add_argument("--limit", type=int, default=10)
+    q.add_argument("--offset", type=int, default=0)
+    q = lk.add_parser("person", help="an employee's card")
+    q.add_argument("who", help="user id from `staff`, or a work e-mail")
+    q = lk.add_parser("units", help="units of the university")
+    q.add_argument("--parent", type=int, help="units inside this one; top level without it")
+    q.add_argument("--search", help="units whose name matches")
+    q.add_argument("--path", type=int, metavar="UNIT_ID", help="the way from the top down to this unit")
+    q = lk.add_parser("services", help="the service catalog")
+    q.add_argument("folder", nargs="?", help="a folder's `folder` value; the top without it")
+    q.add_argument("--search", help="find services by words")
+    q.add_argument("--mine", action="store_true", help="your favourite services")
+    q.add_argument("--popular", choices=("global", "personal"), help="services opened most")
+    q.add_argument("--limit", type=int, default=20)
+    q = lk.add_parser("form", help="fields of a request form (nothing is sent)")
+    q.add_argument("service", help="form_slug of a service or its url /student-service/<slug>?components=<type>")
+    q.add_argument("--type", help="request type inside the form (components)")
+    q.add_argument("--all", action="store_true", help="every field of the form, not only those of the type")
+    q = lk.add_parser("faq", help="help articles")
+    q.add_argument("category", nargs="?", help="category url; the list of categories without it")
+    q.add_argument("--search", help="find questions by words")
+    for name, text in (
+        ("mark-read", "mark a notification as read"),
+        ("mark-announcement", "mark an announcement as read"),
+        ("add-contact", "add an employee to your contacts"),
+        ("remove-contact", "remove a person from your contacts"),
+        ("add-service", "add a catalog service to your favourites"),
+        ("remove-service", "remove a service from your favourites"),
+        ("feedback", "send a question or a bug report to the cabinet team"),
+    ):
+        q = lk.add_parser(name, help=text)
+        if name == "feedback":
+            q.add_argument("text", nargs="?")
+            q.add_argument("--file", type=Path, help="read the text from a file")
+            q.add_argument("--topic", choices=("elk", "postgraduate"), default="elk")
+        else:
+            q.add_argument("id", type=int)
+        if name == "mark-announcement":
+            q.add_argument("--unread", action="store_true", help="mark it unread again")
+        q.add_argument("--dry-run", action="store_true", help="only show what would be sent")
+        q.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     sub.add_parser("electives", help="course selection, courseselect.hse.ru (see `electives -h`)", add_help=False)
     sub.add_parser("vkr", help="public catalog of graduation theses, www.hse.ru/edu/vkr (see `vkr -h`)", add_help=False)
     sub.add_parser(

@@ -138,6 +138,173 @@ CLAIMS = [
     {"num": "77", "text": "<b>Выписка</b>", "state_name": "Выполнено", "active": "1", "url": "https://pmo.hse.ru/x"},
 ]
 TASKS = [{"id": 5, "name": "Согласовать", "active": True, "url": None, "step": 2}]
+ANNOUNCEMENTS = [
+    {"id": 11, "title": "Read one", "is_read": True, "importance": 0, "text": "old"},
+    {
+        "id": 12,
+        "title": "Важное",
+        "summary": "Кратко",
+        "importance": 1,
+        "is_read": False,
+        "category": "edu",
+        "category_name": "Учёба",
+        "source": {"title": "Учебный офис"},
+        "published_at": "2026-12-10T10:00:00+03:00",
+        "text": "<p>Подробнее <a href='https://www.hse.ru/x'>здесь</a></p>",
+        "buttons": [{"url": "https://lk.hse.ru/y", "label": "Открыть"}, {"label": "no url"}],
+    },
+    {"id": 13, "title": "Pinned", "is_pinned": True, "is_read": False, "source": "Ректорат"},
+    {"title": "no id"},
+]
+NEWS_ITEM = {
+    "title": "Новость ЕЛК",
+    "date": "2026-12-01",
+    "hash_tag": "#елк #сервисы",
+    "picture": "https://p.example/1.png",
+    "text": "<p>Текст <a href='https://lk.hse.ru/z'>ссылка</a></p>",
+}
+PERSON = {
+    "id": 101,
+    "avatar": "",
+    "is_mycontact": True,
+    "first_name": "Пётр",
+    "middle_name": "Петрович",
+    "last_name": "Петров",
+    "email": "ppetrov@hse.example",
+    "gender_code": 1,
+    "email_personal": "private@mail.example",
+    "phone_mobile": "+70000000001",
+    "address": {
+        "phone_work": "+7 495 000-00-00",
+        "phone_internal": "12345",
+        "city": "Москва",
+        "address": "Покровский б-р, 11",
+        "room_number": "S101",
+    },
+    "positions": [
+        {"unit_name": "Департамент", "unit_id": 7, "position_name": "Доцент", "is_laying_of_duty": False},
+        "junk",
+    ],
+}
+PERSON_FULL = {
+    **PERSON,
+    "birth_date": "1980-01-01",
+    "birth_date_show_type_id": 2,
+    "address": [
+        {"city": "Москва", "room_number": "S1", "is_main": False},
+        {"city": "Москва", "room_number": "S2", "is_main": True},
+    ],
+    "positions": [
+        {
+            "unit_name": "Департамент",
+            "unit_id": 7,
+            "position_name": "Доцент",
+            "is_main": True,
+            "is_laying_of_duty": True,
+            "chief": {"id": 1, "first_name": "Иван", "last_name": "Главный", "middle_name": None},
+        }
+    ],
+}
+UNITS = [
+    {"id": 1, "name": "Факультет", "code": "F", "sub_units_count": 2, "staff_count": 100},
+    {"id": 2, "name": "Институт", "code": None, "sub_units_count": 0, "staff_count": None},
+    "junk",
+]
+SERVICE_ROOT = [
+    {
+        "id": 2986,
+        "url": "ELK  - ELK_CSS_DOOR",
+        "name": "Центр сервиса «Студент»",
+        "description": None,
+        "node_kind": "folder",
+        "is_myservice": False,
+    },
+    {
+        "id": 3857,
+        "url": "https://pmo.hse.ru/servicedesk/customer/portal/186/create/3148",
+        "name": "Выборы",
+        "node_kind": "service",
+        "is_myservice": True,
+    },
+    {"id": 9, "url": "mailto:help@hse.example", "name": "Написать", "node_kind": "service"},
+]
+SERVICE_SUB = [
+    {
+        "id": 3288,
+        "url": "/student-service/student-service-first?components=14605",
+        "name": "Справка об обучении",
+        "description": "Подтверждает факт обучения",
+        "node_kind": "service",
+        "is_myservice": False,
+    },
+    {"id": 3300, "url": "certificates", "name": "Заказ справок", "node_kind": "folder"},
+    {"id": 3301, "url": "/abs-folder", "name": "Абсолютная", "node_kind": "folder"},
+    {"id": 3302, "processId": "other-form", "components": "77", "name": "Процесс", "node_kind": "service"},
+]
+SEARCH_HITS = [
+    {
+        "category": "services",
+        "data": {
+            "id": 3289,
+            "name": "Справка-вызов",
+            "desc": "Для работодателя",
+            "url": "/student-service/student-service-first?components=14624",
+            "node_kind": "service",
+            "path": "Центр сервиса «Студент» / Получение документов",
+        },
+    },
+    {"category": "sections", "data": {"id": 1, "name": "Раздел"}},
+]
+FORM = {
+    "form": {"layout": "vertical"},
+    "schema": {"type": "object", "properties": {
+        "intro": {"type": "void", "x-component": "Text", "x-index": 0},
+        "components": {"type": "string", "x-component": "Input", "title": "Тип заявки |||| Request type", "x-index": 1,
+                       "x-display": "hidden"},
+        "reason": {
+            "type": "string", "x-component": "Select", "title": "Основание |||| Ground", "required": True, "x-index": 3,
+            "description": "Выберите |||| Choose",
+            "enum": [{"label": "Аттестация |||| Exams", "value": "Аттестация"}, {"label": "", "value": 2}, {"x": 1}],
+            "x-reactions": {
+                "dependencies": [{"source": "components", "property": "value"}],
+                "fulfill": {"run": "switch ($deps.components) { case \"14624\": $self.visible = true }"},
+            },
+        },
+        "program": {
+            "type": "string", "x-component": "Select", "title": "Программа", "required": True, "x-index": 2,
+            "x-reactions": [{"dependencies": ["components"], "fulfill": {"run": "$self.value = data.program"}}],
+        },
+        "passport": {"type": "string", "x-component": "Input", "title": "Паспорт", "x-index": 4,
+                     "x-reactions": {"dependencies": [{"source": "components"}, "junk"],
+                                     "fulfill": {"run": "if ($deps.components === '99') $self.visible = true"}}},
+        "box": {"type": "void", "x-component": "FormGrid", "x-index": 5, "properties": {
+            "scan": {"type": "Array<object>", "x-component": "UploadElkS3", "title": "Скан", "x-index": 0}}},
+        "comment": {"type": "string", "x-component": "Input.TextArea", "title": "Комментарий", "x-index": 6},
+        "junk": "not a field",
+    }},
+}  # fmt: skip
+LIMIT = {"limited": False, "allowed": True, "counted": 0, "max": 0, "left": 0, "messageRu": None, "activeClaim": None}
+FAQ_ROOT = {
+    "category": [
+        {"id": 7, "url": "elk", "title": "Работа в ЕЛК", "description": "Как зайти"},
+        {"id": 8, "url": "https://faq.example", "title": "Внешний"},
+    ],
+    "faq": [],
+    "breadcrumbs": [],
+}
+FAQ_ELK = {
+    "category": [],
+    "breadcrumbs": [{"title": "Работа в ЕЛК", "url": "elk"}],
+    "faq": [
+        {
+            "id": 25,
+            "hash_tag": "#заявки",
+            "query": "Как подать заявку?",
+            "answer": "<p>Откройте <a href='https://lk.hse.ru/services'>сервисы</a></p>",
+        }
+    ],
+}
+FAQ_FOUND = [{"id": 10, "hash_tag": None, "query": "Справка", "answer": "Закажите", "category_name": "Работа в ЕЛК"}]
 
 
 @dataclass
@@ -148,6 +315,10 @@ class FakeLk(FakeLms):
     land_html: str | None = None
     token_email: str | None = EMAIL
     lk_logins: int = 0
+    soon: bool = True
+    ranking: bool = True
+    limit: dict[str, Any] | None = field(default_factory=lambda: dict(LIMIT))
+    writes: list[tuple[str, str, dict[str, str], Any]] = field(default_factory=list)
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         host, path = req.url.host, req.url.path
@@ -207,11 +378,90 @@ class FakeLk(FakeLms):
                 return httpx.Response(403, json={"message": "forbidden"})
             data = CLAIMS if api == "claims" else TASKS
             return httpx.Response(200, json={"data": [*data, "junk"][: int(q["limit"])], "count": len(data)})
+        found = self.more(req, api)
+        if found is not None:
+            return found
         if api == "broken":
             return httpx.Response(200, text="<html>oops</html>")
         if api == "boom":
             return httpx.Response(500, json={})
         return httpx.Response(404, json={"message": "not found"})
+
+    def more(self, req: httpx.Request, api: str) -> httpx.Response | None:
+        q = req.url.params
+        if req.method != "GET":
+            body = json.loads(req.content) if req.content else None
+            self.writes.append((req.method, api, dict(q), body))
+            if (body or {}).get("id") == 999 or q.get("user_id") == "999":
+                return httpx.Response(500, json={})
+            if api == "send-feedback":
+                return httpx.Response(200, json={"error": "jira is down" if body["text"] == "fail" else None})
+            return httpx.Response(200, text="" if req.method == "DELETE" else "true")
+        reads: dict[str, Any] = {
+            "get-top-notifications": {"data": [NOTIFICATIONS[0], {"title": "no id"}]},
+            "get-mycontacts": [PERSON, "junk"],
+            "get-staff-info-by-email": PERSON if q.get("email") == PERSON["email"] else {},
+            "get-unit-tree": [{**UNITS[0], "sub_units": [UNITS[1], "junk"]}],
+            "get-myservices2": {
+                "common": [SERVICE_ROOT[1]],
+                "user": [{"id": 5, "name": "Моя ссылка", "url": "https://x.example", "is_user_service": True}],
+            },
+            "get-popular-service": {"services": [SERVICE_SUB[0]]},
+            "get-faq-by-name": FAQ_FOUND,
+            "search/search-all": {"data": SEARCH_HITS, "total_hits": 2},
+        }
+        if api in reads:
+            return httpx.Response(200, json=reads[api])
+        if api == "get-myschedule-soon":
+            day = (D0 + timedelta(days=2)).isoformat()
+            data = (
+                {"date": day, "lessons": [lesson("B", "13:00"), lesson("A", "09:30"), "junk"]}
+                if self.soon
+                else {"date": None}
+            )
+            return httpx.Response(200, json=data)
+        if api == "announcements":
+            offset, limit = int(q["offset"]), int(q["limit"])
+            return httpx.Response(
+                200, json={"data": ANNOUNCEMENTS[offset : offset + limit], "count": len(ANNOUNCEMENTS)}
+            )
+        if api == "get-one-my-news":
+            return httpx.Response(200, json=NEWS_ITEM if q.get("url") == "elk-news-1" else {})
+        if api == "get-staff-by-name-unit":
+            assert q.get("query") or q.get("unit_id")
+            return httpx.Response(200, json={"data": [PERSON], "count": 1})
+        if api == "get-staff-info":
+            return httpx.Response(200, json=PERSON_FULL if q.get("user_id") in ("101", "999") else {})
+        if api == "get-units-by-parent":
+            return httpx.Response(200, json=UNITS if "parent_id" not in q else UNITS[1:2])
+        if api == "get-units-by-name-hr":
+            hit = {**UNITS[0], "parents": [{"name": "НИУ ВШЭ"}, "junk"]}
+            return httpx.Response(
+                200, json={"error": "too short"} if q["query"] == "x" else {"data": [hit], "count": 1}
+            )
+        if api == "get-service":
+            url = q["url"]
+            if url == "/":
+                return httpx.Response(200, json={"services": SERVICE_ROOT, "breadcrumbs": []})
+            if url == "/ELK  - ELK_CSS_DOOR/":
+                crumbs = [{"name": "Центр сервиса «Студент»"}, "junk"]
+                return httpx.Response(200, json={"services": [*SERVICE_SUB, "junk"], "breadcrumbs": crumbs})
+            return httpx.Response(404, json={})
+        if api == "get-catalog-ranking":
+            items = [SERVICE_SUB[0], SERVICE_ROOT[1]] if self.ranking else []
+            return httpx.Response(200, json={"ranking": q["ranking"], "items": items})
+        if api == "formily/get-form":
+            slug = q["slug"]
+            source = {"student-service-first": json.dumps(FORM, ensure_ascii=False), "broken": "{oops", "empty": "{}"}
+            if slug == "dict-source":
+                return httpx.Response(200, json={"data": {"source": FORM}})
+            return httpx.Response(200, json={"data": {"source": source[slug]}} if slug in source else {"message": "nf"})
+        if api == "/rest-api/camunda-gateway/claims/limit-status":
+            assert q["processDefinitionKey"] == "studservice-mainProcess"
+            return httpx.Response(200, json=self.limit) if self.limit is not None else httpx.Response(403, json={})
+        if api == "get-faq":
+            return httpx.Response(200, json=FAQ_ROOT if q["url"] == "/" else FAQ_ELK)
+        return None
 
 
 def make_lk(fake: FakeLk, **lms_kwargs: Any) -> Lk:

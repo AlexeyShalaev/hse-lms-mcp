@@ -52,13 +52,25 @@ from .models import (
     ElectivesUser,
     ElectivesWrite,
     GradeItem,
+    LkAnnouncements,
+    LkCatalog,
     LkClaim,
+    LkClaimForm,
+    LkFaq,
+    LkFaqItem,
     LkGrant,
     LkLesson,
     LkNews,
+    LkNewsItem,
+    LkNotification,
     LkNotifications,
+    LkPeople,
+    LkPerson,
     LkProfile,
     LkSection,
+    LkService,
+    LkUnit,
+    LkWrite,
     ModuleDetail,
     RuzLesson,
     RuzProgram,
@@ -93,10 +105,9 @@ Tools for the user's own account in HSE systems; most are SmartLMS (edu.hse.ru, 
 Typical flow: list_courses, then get_course(course_id), then get_module(cmid, type) for one activity.
 get_deadlines covers all courses at once; dates are in Europe/Moscow unless configured otherwise.
 cmid (course module id) comes from get_course or get_deadlines; it is the id= in /mod/<type>/view.php?id=.
-Tools that change something (submit_assignment, sop_submit, electives_apply, electives_choose_schedule,
-electives_withdraw, servicedesk_create_request, servicedesk_add_comment, servicedesk_add_attachments,
-servicedesk_transition_request, servicedesk_answer_approval) act on the user's real record: confirm with the user
-right before each call, naming what will be sent. The server owner may have switched any tool off.
+Tools that change something (submit_assignment, sop_submit, the electives_*, servicedesk_* and lk_* writes) act
+on the user's real record: confirm with the user right before each call, naming what will be sent. The server
+owner may have switched any tool off.
 sop_* tools cover the student evaluation of teaching (СОП, lms.hse.ru/rt), same HSE login. It is anonymous but
 mandatory and its results count in decisions about teachers: every rating and comment must come from the user.
 Never invent or "suggest by default" answers. Before sop_submit show the user the full list of answers and send
@@ -109,9 +120,14 @@ servicedesk_get_request_type_fields, prepare every answer together with the user
 with dry_run, show the user the full list of fields and files, and send only after they approve it. The form lists
 every field, also those the portal shows only after some choice: fill only the ones that apply. Apwide file fields
 cannot be filled through the API; if a form needs one, the user files that request in the browser.
-lk_* tools read the personal cabinet lk.hse.ru, same HSE login: timetable (lk_get_schedule), study programmes,
-scholarships, notifications, news, and lk_list_claims, the one list of the user's requests across HSE back offices
-(pmo.hse.ru, bpm.hse.ru, Camunda). Read-only: they never file, cancel or change anything.
+lk_* tools cover the personal cabinet lk.hse.ru, same HSE login: timetable (lk_get_schedule, lk_get_next_classes),
+study programmes, scholarships, notifications, announcements, news, lk_list_claims (the one list of the user's
+requests across pmo.hse.ru, bpm.hse.ru and Camunda), the service catalog (lk_list_services, lk_search_services),
+the fields of a request form (lk_get_claim_form: help the user prepare answers; filing is done in the browser), the
+staff and unit directory (lk_search_staff, lk_get_person, lk_list_units) and FAQ. Writes, each with dry_run:
+lk_mark_notification_read, lk_mark_announcement_read, lk_add_contact / lk_remove_contact,
+lk_add_favorite_service / lk_remove_favorite_service, lk_send_feedback (a message to the cabinet team signed with
+the user's name: send only text the user approved).
 electives_* tools cover course selection (courseselect.hse.ru / SmartWay): offered courses with request statuses,
 the study plan, факультативы and МагоЛего catalogs, request history and class schedules by study group. The site has
 its own ADFS login, which the client does by itself with the stored HSE password; if a call still says the token is
@@ -544,6 +560,193 @@ def build_server(
     def lk_list_sections() -> list[LkSection]:
         """Pages of lk.hse.ru this account can open, to see what else the cabinet offers."""
         return cabinet().sections()
+
+    @tool(annotations=READ)
+    @_explain
+    def lk_get_next_classes() -> list[LkLesson]:
+        """Classes of the nearest day that has any (today while classes are left), as the cabinet's main page."""
+        return cabinet().next_classes()
+
+    @tool(annotations=READ)
+    @_explain
+    def lk_list_important_notifications() -> list[LkNotification]:
+        """Unread important notifications, the block on top of the cabinet's main page."""
+        return cabinet().important_notifications()
+
+    @tool(annotations=READ)
+    @_explain
+    def lk_list_announcements(unread_only: bool = False, limit: int = 20) -> LkAnnouncements:
+        """Announcements (объявления) for the user's audience: pinned and important first, with links."""
+        return cabinet().announcements(unread_only=unread_only, limit=limit)
+
+    @tool(annotations=READ)
+    @_explain
+    def lk_get_news_item(
+        url: Annotated[str, Field(description="url of a news item from lk_list_news that has no ://")],
+    ) -> LkNewsItem:
+        """Full text of a news item published in the cabinet itself. News from www.hse.ru are plain links."""
+        return cabinet().news_item(url)
+
+    @tool(annotations=READ)
+    @_explain
+    def lk_list_contacts() -> list[LkPerson]:
+        """People the user keeps in contacts, with positions and work contacts."""
+        return cabinet().contacts()
+
+    @tool(annotations=READ)
+    @_explain
+    def lk_search_staff(
+        query: Annotated[str | None, Field(description="Name or part of it")] = None,
+        unit_id: Annotated[int | None, Field(description="Only this unit (id from lk_list_units)")] = None,
+        limit: Annotated[int, Field(ge=1, le=50)] = 10,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> LkPeople:
+        """Find university employees by name, or list a unit's staff: positions, units, work e-mail, room, work
+        phones. No private data (birth date, mobile phone, personal e-mail)."""
+        return cabinet().staff(query, unit_id=unit_id, limit=limit, offset=offset)
+
+    @tool(annotations=READ)
+    @_explain
+    def lk_get_person(
+        user_id: Annotated[int | None, Field(description="id from lk_search_staff")] = None,
+        email: Annotated[str | None, Field(description="Work e-mail, instead of user_id")] = None,
+    ) -> LkPerson:
+        """One employee's card: all positions with the head of each unit, rooms, work phones."""
+        return cabinet().person(user_id=user_id, email=email)
+
+    @tool(annotations=READ)
+    @_explain
+    def lk_list_units(
+        parent_id: Annotated[int | None, Field(description="Units inside this one; the top level when omitted")] = None,
+        search: Annotated[str | None, Field(description="Find units by name instead (with the units above)")] = None,
+    ) -> list[LkUnit]:
+        """Units (подразделения) of the university with how many people work there. Pass an id to lk_search_staff
+        (unit_id) for its staff or to lk_get_unit_tree for its place in the structure."""
+        if search:
+            return cabinet().search_units(search)
+        return cabinet().units(parent_id)
+
+    @tool(annotations=READ)
+    @_explain
+    def lk_get_unit_tree(unit_id: int) -> list[LkUnit]:
+        """The way from the top of the university down to a unit: every level with the units inside it."""
+        return cabinet().unit_tree(unit_id)
+
+    @tool(annotations=READ)
+    @_explain
+    def lk_list_services(
+        folder: Annotated[str | None, Field(description="A folder's `folder` value; the top when omitted")] = None,
+        mine: Annotated[bool, Field(description="The user's favourite services instead")] = False,
+        popular: Annotated[
+            Literal["global", "personal"] | None, Field(description="Services opened most, instead")
+        ] = None,
+    ) -> LkCatalog:
+        """The service catalog of the cabinet, one folder at a time: certificates, applications, IT and admin
+        services. A service with form_slug is a request form of the cabinet: see lk_get_claim_form."""
+        if mine:
+            return LkCatalog(items=cabinet().my_services())
+        if popular:
+            return LkCatalog(items=cabinet().popular_services(popular))
+        return cabinet().services(folder)
+
+    @tool(annotations=READ)
+    @_explain
+    def lk_search_services(query: str, limit: Annotated[int, Field(ge=1, le=100)] = 20) -> list[LkService]:
+        """Find services of the catalog by words (e.g. справка, общежитие, академический отпуск)."""
+        return cabinet().search_services(query, limit=limit)
+
+    @tool(annotations=READ)
+    @_explain
+    def lk_get_claim_form(
+        service: Annotated[str, Field(description="form_slug of a service, or its url /student-service/<slug>?...")],
+        form_type: Annotated[str | None, Field(description="form_type of the service (components)")] = None,
+        all_fields: Annotated[bool, Field(description="Every field of the form, not only those of form_type")] = False,
+    ) -> LkClaimForm:
+        """Fields of a request form (заявка) with options and whether the site takes a new request now, to help the
+        user prepare the answers. Nothing is sent: the user files it in the browser at the link in `note`. One
+        form serves many request types; for_type marks the fields of this type, prefilled the ones the site fills
+        from the user's data."""
+        return cabinet().claim_form(service, form_type, all_fields=all_fields)
+
+    @tool(annotations=READ)
+    @_explain
+    def lk_get_faq(
+        category: Annotated[str | None, Field(description="Category url; the list of categories when omitted")] = None,
+    ) -> LkFaq:
+        """Help articles of the cabinet: categories, or the questions and answers of one category."""
+        return cabinet().faq(category)
+
+    @tool(annotations=READ)
+    @_explain
+    def lk_search_faq(query: str) -> list[LkFaqItem]:
+        """Help articles of the cabinet whose question or tags match the words."""
+        return cabinet().search_faq(query)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def lk_mark_notification_read(
+        notification_id: Annotated[int, Field(description="id from lk_list_notifications")],
+        dry_run: Annotated[bool, Field(description="Only show what would be sent")] = False,
+    ) -> LkWrite:
+        """Mark a notification of the cabinet as read."""
+        return cabinet().mark_notification_read(notification_id, dry_run=dry_run)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def lk_mark_announcement_read(
+        announcement_id: Annotated[int, Field(description="id from lk_list_announcements")],
+        read: Annotated[bool, Field(description="false: mark it unread again")] = True,
+        dry_run: Annotated[bool, Field(description="Only show what would be sent")] = False,
+    ) -> LkWrite:
+        """Mark an announcement as read (or unread). Pinned announcements cannot be changed."""
+        return cabinet().mark_announcement_read(announcement_id, read=read, dry_run=dry_run)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def lk_add_contact(
+        user_id: Annotated[int, Field(description="id from lk_search_staff")],
+        dry_run: Annotated[bool, Field(description="Only show what would be sent")] = False,
+    ) -> LkWrite:
+        """Add an employee to the user's contacts in the cabinet."""
+        return cabinet().add_contact(user_id, dry_run=dry_run)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def lk_remove_contact(
+        user_id: Annotated[int, Field(description="id from lk_list_contacts")],
+        dry_run: Annotated[bool, Field(description="Only show what would be sent")] = False,
+    ) -> LkWrite:
+        """Remove a person from the user's contacts in the cabinet."""
+        return cabinet().remove_contact(user_id, dry_run=dry_run)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def lk_add_favorite_service(
+        service_id: Annotated[int, Field(description="id of a service from lk_list_services")],
+        dry_run: Annotated[bool, Field(description="Only show what would be sent")] = False,
+    ) -> LkWrite:
+        """Add a catalog service to the user's favourites (the services widget of the main page)."""
+        return cabinet().add_favorite_service(service_id, dry_run=dry_run)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def lk_remove_favorite_service(
+        service_id: Annotated[int, Field(description="id from lk_list_services(mine=true)")],
+        dry_run: Annotated[bool, Field(description="Only show what would be sent")] = False,
+    ) -> LkWrite:
+        """Remove a service from the user's favourites."""
+        return cabinet().remove_favorite_service(service_id, dry_run=dry_run)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def lk_send_feedback(
+        text: Annotated[str, Field(min_length=1, description="The message, exactly as the user approved it")],
+        topic: Annotated[Literal["elk", "postgraduate"], Field(description="elk: the cabinet; postgraduate")] = "elk",
+        dry_run: Annotated[bool, Field(description="Only show what would be sent")] = False,
+    ) -> LkWrite:
+        """Send a question or a bug report about the cabinet to its support team, signed with the user's name and
+        e-mail; the answer comes by e-mail. Show the user the text (dry_run) and send only after they approve."""
+        return cabinet().send_feedback(text, topic=topic, dry_run=dry_run)
 
     if sop_write:
 

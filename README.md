@@ -73,7 +73,7 @@ claude mcp add hse-lms -- uvx hse-lms-mcp
 | Сдать задание (выключено по умолчанию) | `submit_assignment(cmid, files)` | `submit` | `submit_assignment` |
 | Оценка преподавания (СОП): раунды, вопросы, отправка (выключена по умолчанию) | `Sop().events()`, `form()`, `submit()` | `sop list\|form\|submit` | `sop_*` |
 | Обращения в сервис-деск pmo.hse.ru: статусы, ответы, формы; подача заявки, комментарий, файлы, отмена | `ServiceDesk().requests()`, `create_request()` и др. | `desk …` | `servicedesk_*` |
-| Личный кабинет lk.hse.ru: расписание, программы, стипендии, уведомления, все заявки | `Lk().schedule()` и др. | `lk …` | `lk_*` |
+| Личный кабинет lk.hse.ru: расписание, уведомления и объявления, все заявки, каталог сервисов и поля форм заявок, сотрудники и подразделения, FAQ, отзыв команде ЕЛК | `Lk().schedule()` и др. | `lk …` | `lk_*` |
 | Курсы по выбору: каталоги, заявки, выбор расписания, отзыв | `Electives().apply()` и др. | `electives …` | `electives_*` |
 | Каталог ВКР www.hse.ru/edu/vkr: поиск, аннотации, полные тексты, без входа | `Vkr().search()` и др. | `vkr …` | `vkr_*` |
 | Расписание РУЗ любой группы или преподавателя, без входа | `Ruz().schedule()` и др. | `ruz …` | `ruz_*` |
@@ -120,7 +120,7 @@ with Lms() as lms:  # или Lms(cookie="..."), Lms(username="...", password="..
 - [Свой сервер и сдача заданий](https://alexeyshalaev.github.io/hse-lms-mcp/guide/advanced/)
 - [Оценка преподавания (СОП)](https://alexeyshalaev.github.io/hse-lms-mcp/guide/sop/): lms.hse.ru/rt
 - [Обращения в сервис-деск](https://alexeyshalaev.github.io/hse-lms-mcp/guide/servicedesk/): pmo.hse.ru, чтение и подача заявок
-- [Личный кабинет](https://alexeyshalaev.github.io/hse-lms-mcp/guide/lk/): lk.hse.ru, только чтение
+- [Личный кабинет](https://alexeyshalaev.github.io/hse-lms-mcp/guide/lk/): lk.hse.ru: расписание, заявки, сервисы, сотрудники
 - [Курсы по выбору](https://alexeyshalaev.github.io/hse-lms-mcp/guide/electives/): courseselect.hse.ru: каталоги, заявки, расписание
 - [Каталог ВКР](https://alexeyshalaev.github.io/hse-lms-mcp/guide/vkr/): www.hse.ru/edu/vkr, без входа
 - [Расписание РУЗ](https://alexeyshalaev.github.io/hse-lms-mcp/guide/ruz/): любая группа или преподаватель, без входа
