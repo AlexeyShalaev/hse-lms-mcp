@@ -31,7 +31,18 @@ def no_tool_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-WRITE_TOOLS = {"submit_assignment", "sop_submit", "electives_apply", "electives_choose_schedule", "electives_withdraw"}
+WRITE_TOOLS = {
+    "submit_assignment",
+    "sop_submit",
+    "electives_apply",
+    "electives_choose_schedule",
+    "electives_withdraw",
+    "servicedesk_create_request",
+    "servicedesk_add_comment",
+    "servicedesk_add_attachments",
+    "servicedesk_transition_request",
+    "servicedesk_answer_approval",
+}
 
 
 def test__tools__writes_on_by_default__destructive(no_tool_env: None) -> None:

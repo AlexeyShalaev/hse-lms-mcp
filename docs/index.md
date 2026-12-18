@@ -28,7 +28,7 @@ courseselect.hse.ru, www.hse.ru (открытый каталог ВКР) и ед
 | Скачать файл | `download(url_or_cmid)` | `download` | `download_file` |
 | Сдать задание (выключено по умолчанию) | `submit_assignment(cmid, files)` | `submit` | `submit_assignment` |
 | Оценка преподавания (СОП): раунды, вопросы, отправка (выключена по умолчанию) | `Sop().events()`, `form()`, `submit()` | `sop list\|form\|submit` | `sop_*` |
-| Обращения в сервис-деск pmo.hse.ru: статусы, ответы, формы заявок | `ServiceDesk().requests()` и др. | `desk …` | `servicedesk_*` |
+| Обращения в сервис-деск pmo.hse.ru: статусы, ответы, формы; подача заявки, комментарий, файлы, отмена | `ServiceDesk().requests()`, `create_request()` и др. | `desk …` | `servicedesk_*` |
 | Личный кабинет lk.hse.ru: расписание, программы, стипендии, уведомления, все заявки | `Lk().schedule()` и др. | `lk …` | `lk_*` |
 | Курсы по выбору: каталоги, заявки, выбор расписания, отзыв | `Electives().apply()` и др. | `electives …` | `electives_*` |
 | Каталог ВКР www.hse.ru/edu/vkr: поиск, аннотации, полные тексты, без входа | `Vkr().search()` и др. | `vkr …` | `vkr_*` |

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -61,6 +62,81 @@ FIELDS = {
 }
 
 
+def schema(kind: str, items: str | None = None, custom: str | None = None) -> dict[str, Any]:
+    out = {"type": kind, "items": items, "custom": custom}
+    return {k: v for k, v in out.items() if v}
+
+
+def opts(*labels: str) -> list[dict[str, Any]]:
+    return [{"value": str(100 + i), "label": label, "children": []} for i, label in enumerate(labels)]
+
+
+# A form with every kind of field seen on pmo.hse.ru (made-up names and options).
+FULL_FORM = {
+    "requestTypeFields": [
+        {"fieldId": "summary", "name": "Тема", "required": True, "validValues": [], "jiraSchema": schema("string")},
+        {
+            "fieldId": "customfield_1",
+            "name": "Кампус:",
+            "required": True,
+            "validValues": opts("Москва", "Пермь"),
+            "jiraSchema": schema("option", custom="com.atlassian.jira.plugin.system.customfieldtypes:select"),
+        },
+        {
+            "fieldId": "customfield_2",
+            "name": "Документы",
+            "required": False,
+            "validValues": opts("Паспорт", "СНИЛС", "ИНН"),
+            "jiraSchema": schema(
+                "array", "option", "com.atlassian.jira.plugin.system.customfieldtypes:multicheckboxes"
+            ),
+        },
+        {
+            "fieldId": "customfield_3",
+            "name": "Корпус",
+            "required": False,
+            "validValues": [
+                {"value": "1", "label": "Покровка", "children": [{"value": "11", "label": "R", "children": []}]},
+                {"value": "2", "label": "Мясницкая", "children": []},
+            ],
+            "jiraSchema": schema("option-with-child"),
+        },
+        {"fieldId": "customfield_4", "name": "Дата", "required": False, "jiraSchema": schema("date")},
+        {"fieldId": "customfield_5", "name": "Когда", "required": False, "jiraSchema": schema("datetime")},
+        {"fieldId": "customfield_6", "name": "Сумма", "required": False, "jiraSchema": schema("number")},
+        {"fieldId": "labels", "name": "Метки", "required": False, "jiraSchema": schema("array", "string")},
+        {"fieldId": "customfield_7", "name": "Куратор", "required": False, "jiraSchema": schema("user")},
+        {"fieldId": "customfield_8", "name": "Наблюдатели", "required": False, "jiraSchema": schema("array", "user")},
+        {"fieldId": "components", "name": "Компоненты", "required": False, "jiraSchema": schema("array", "component")},
+        {
+            "fieldId": "customfield_9",
+            "name": "Скан",
+            "required": False,
+            "jiraSchema": schema("string", custom="com.apwide.document.file-field:apwide-doc-field"),
+        },
+        {"fieldId": "customfield_10", "name": "Тема", "required": False, "jiraSchema": schema("string")},
+        {
+            "fieldId": "attachment",
+            "name": "Вложения",
+            "required": True,
+            "jiraSchema": schema("array", "attachment"),
+        },
+    ]
+}
+TRANSITIONS = [{"id": "11", "name": "Отменить запрос"}]
+APPROVALS = [
+    {
+        "id": "5",
+        "name": "Согласование руководителя",
+        "finalDecision": "pending",
+        "canAnswerApproval": True,
+        "approvers": [{"approver": {"displayName": "Test Boss"}, "approverDecision": "pending"}, "junk"],
+        "createdDate": WHEN,
+    },
+    {"id": "6", "name": "Готово", "finalDecision": "approved", "canAnswerApproval": False, "completedDate": WHEN},
+]
+
+
 def page(values: list[Any], start: int, limit: int) -> dict[str, Any]:
     chunk = values[start : start + limit]
     return {
@@ -80,6 +156,9 @@ class FakePmo(FakeLms):
     kc_pmo: bool = False
     limit_hits: int = 0
     page_size: int = 50
+    posted: list[tuple[str, Any]] = field(default_factory=list)
+    refuse: dict[str, Any] | None = None
+    uploads_lost: bool = False
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         host, path = req.url.host, req.url.path
@@ -125,6 +204,8 @@ class FakePmo(FakeLms):
         start, limit = int(q.get("start", 0)), min(int(q.get("limit", 50)), self.page_size)
         hdr = {"x-ausername": USER}
         api = "/rest/servicedeskapi"
+        if req.method == "POST":
+            return self.write(req, hdr)
         if path == f"{api}/request":
             vals = [r for r in REQUESTS if q.get("searchTerm", "").lower() in str(r).lower()]
             return httpx.Response(200, json=page(vals, start, limit), headers=hdr)
@@ -138,11 +219,46 @@ class FakePmo(FakeLms):
             return httpx.Response(200, json=page(TYPES, start, limit), headers=hdr)
         if path == f"{api}/servicedesk/186/requesttype/4012/field":
             return httpx.Response(200, json=FIELDS, headers=hdr)
+        if path == f"{api}/request/ITSUPP-1/transition":
+            return httpx.Response(200, json=page(TRANSITIONS, start, limit), headers=hdr)
+        if path == f"{api}/request/ITSUPP-1/approval":
+            return httpx.Response(200, json=page(APPROVALS, start, limit), headers=hdr)
+        if path == f"{api}/request/DOOP-2/transition":
+            return httpx.Response(200, json=page([], start, limit), headers=hdr)
+        if path == f"{api}/request/NOSD-1":
+            return httpx.Response(200, json={"issueKey": "NOSD-1"}, headers=hdr)
+        if path == f"{api}/servicedesk/186/requesttype/5000/field":
+            return httpx.Response(200, json=FULL_FORM, headers=hdr)
         if path == f"{api}/broken":
             return httpx.Response(200, text="<html>oops</html>", headers=hdr)
         if path == f"{api}/forbidden":
             return httpx.Response(403, json={}, headers=hdr)
         return httpx.Response(404, json={"errorMessage": "nope"}, headers=hdr)
+
+    def write(self, req: httpx.Request, hdr: dict[str, str]) -> httpx.Response:
+        path = req.url.path.removeprefix("/rest/servicedeskapi")
+        if req.headers.get("x-atlassian-token") != "no-check":
+            return httpx.Response(403, json={"message": "XSRF check failed"}, headers=hdr)
+        if self.refuse is not None:
+            return httpx.Response(400, json=self.refuse, headers=hdr)
+        if path.endswith("/attachTemporaryFile"):
+            names = [part.split('"')[0] for part in req.content.decode("latin-1").split('filename="')[1:]]
+            self.posted.append((path, names))
+            temp = [{"temporaryAttachmentId": f"temp{i}", "fileName": n} for i, n in enumerate(names)]
+            return httpx.Response(201, json={"temporaryAttachments": temp[: 0 if self.uploads_lost else None]})
+        body = json.loads(req.content or b"null")
+        self.posted.append((path, body))
+        if path == "/request":
+            created = {
+                "issueKey": "EXTRA-9",
+                "_links": {"web": "https://pmo.hse.ru/servicedesk/customer/portal/186/EXTRA-9"},
+            }
+            return httpx.Response(201, json=created, headers=hdr)
+        if path.endswith("/transition"):
+            return httpx.Response(204, headers=hdr)
+        if path.endswith("/approval/5"):
+            return httpx.Response(200, json={**APPROVALS[0], "finalDecision": "approved"}, headers=hdr)
+        return httpx.Response(201, json={"id": "1"}, headers=hdr)
 
 
 def make_desk(fake: FakePmo, **lms_kwargs: Any) -> ServiceDesk:

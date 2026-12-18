@@ -22,7 +22,10 @@ MCP-сервер `hse-lms-mcp` подключается к любому клие
 !!! warning "Инструменты, которые меняют данные"
     Все инструменты включены по умолчанию, в том числе меняющие данные: сдача задания (`submit_assignment`),
     отправка анкеты СОП (`sop_submit`), подача, выбор расписания и отзыв заявок на курсы (`electives_apply`,
-    `electives_choose_schedule`, `electives_withdraw`). Клиент спрашивает разрешение на каждый такой вызов.
+    `electives_choose_schedule`, `electives_withdraw`), обращения в сервис-деск: подача, комментарий, файлы,
+    отмена и согласование (`servicedesk_create_request`, `servicedesk_add_comment`, `servicedesk_add_attachments`,
+    `servicedesk_transition_request`, `servicedesk_answer_approval`). Клиент спрашивает разрешение на каждый
+    такой вызов.
     Отключить можно любой инструмент: `HSE_LMS_DISABLED_TOOLS=electives_apply,sop_*` (имена или шаблоны через
     запятую) или все меняющие сразу: `HSE_LMS_READ_ONLY=1`. Подробно в разделе [Настройка](configuration.md).
 
