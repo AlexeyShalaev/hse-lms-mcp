@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -19,7 +19,7 @@ from .config import keyring_set, private_write
 from .electives import CATALOG_TABS, Electives
 from .errors import LmsError
 from .lk import Lk
-from .models import Deadline, ElectivesWrite, VkrWork
+from .models import Deadline, ElectivesWrite, SdWrite, VkrWork
 from .servicedesk import ServiceDesk
 from .sop import Sop
 from .vkr import Vkr
@@ -173,8 +173,71 @@ def _cmd_sop(lms: Lms, a: argparse.Namespace) -> str:
     return _dump(res) if a.json else f"sent: {res.message}; status now: {res.status_after}"
 
 
+def _desk_text(plan: SdWrite) -> str:
+    lines = [f"{plan.action} {plan.target}:", *(f"  {x}" for x in plan.summary)]
+    return "\n".join(lines + [f"warning: {w}" for w in plan.warnings])
+
+
+def _desk_write(a: argparse.Namespace, act: Callable[[bool], SdWrite]) -> str:
+    plan = act(True)
+    if a.json and a.dry_run:
+        return _dump(plan)
+    text = _desk_text(plan)
+    if a.dry_run:
+        return f"dry run, nothing sent. {text}\n{_dump(plan.calls)}"
+    if not a.yes:
+        if not sys.stdin.isatty():
+            sys.exit("refusing to send to the service desk without a terminal; pass --yes")
+        if input(f"{text}\nSend this to pmo.hse.ru? [y/N] ").strip().lower() not in ("y", "yes", "д", "да"):
+            return "not sent"
+    done = act(False)
+    if a.json:
+        return _dump(done)
+    where = f"\n{done.key}{f' {done.url}' if done.url else ''}" if done.action == "create" and done.key else ""
+    return f"sent. {text}{where}\n{done.note or ''}".rstrip()
+
+
+def _desk_values(a: argparse.Namespace) -> dict[str, Any]:
+    """Form values from ``--values file.json`` and ``--field name=value`` (repeated names become lists)."""
+    values: dict[str, Any] = {}
+    if a.values:
+        loaded = json.loads(Path(a.values).expanduser().read_text(encoding="utf-8"))
+        if not isinstance(loaded, dict):
+            raise ValueError("--values must hold a JSON object {field id or name: value}")
+        values.update(loaded)
+    given: dict[str, list[str]] = {}
+    for item in a.field or []:
+        name, sep, value = item.partition("=")
+        if not sep or not name.strip():
+            raise ValueError(f"--field takes name=value, got {item!r}")
+        given.setdefault(name.strip(), []).append(value)
+    values.update({name: vals[0] if len(vals) == 1 else vals for name, vals in given.items()})
+    return values
+
+
 def _cmd_desk(lms: Lms, a: argparse.Namespace) -> str:
     desk = ServiceDesk(lms)
+    if a.desk_cmd == "transitions":
+        moves = desk.transitions(a.key)
+        return _dump(moves) if a.json else "\n".join(f"{t.id:>5}  {t.name}" for t in moves) or "no transitions"
+    if a.desk_cmd == "approvals":
+        return _dump(desk.approvals(a.key))
+    if a.desk_cmd == "create":
+        values, files = _desk_values(a), a.file or None
+        return _desk_write(
+            a, lambda dry: desk.create_request(a.service_desk_id, a.request_type_id, values, files, dry_run=dry)
+        )
+    if a.desk_cmd == "comment":
+        return _desk_write(a, lambda dry: desk.comment(a.key, a.text, dry_run=dry))
+    if a.desk_cmd == "attach":
+        return _desk_write(a, lambda dry: desk.attach(a.key, a.files, comment=a.comment, dry_run=dry))
+    if a.desk_cmd == "transition":
+        return _desk_write(a, lambda dry: desk.transition(a.key, a.transition, comment=a.comment, dry_run=dry))
+    if a.desk_cmd in ("approve", "decline"):
+        decision: Literal["approve", "decline"] = "approve" if a.desk_cmd == "approve" else "decline"
+        return _desk_write(
+            a, lambda dry: desk.answer_approval(a.key, a.approval_id, decision, comment=a.comment, dry_run=dry)
+        )
     if a.desk_cmd == "requests":
         reqs = desk.requests(status=a.status, search=a.search, limit=a.limit)
         if a.json:
@@ -709,7 +772,7 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("answers", type=Path, help="JSON file {question name: option value or label | text}")
     q.add_argument("--partial", action="store_true", help="allow unanswered choice questions")
     q.add_argument("--yes", action="store_true", help="do not ask for confirmation")
-    p = sub.add_parser("desk", help="your requests on the HSE service desk (pmo.hse.ru), read-only")
+    p = sub.add_parser("desk", help="your requests on the HSE service desk (pmo.hse.ru)")
     desk = p.add_subparsers(dest="desk_cmd", required=True)
     q = desk.add_parser("requests", help="your requests")
     q.add_argument("--status", default="ALL_REQUESTS", help="OPEN_REQUESTS|CLOSED_REQUESTS|ALL_REQUESTS")
@@ -724,6 +787,40 @@ def build_parser() -> argparse.ArgumentParser:
     q = desk.add_parser("fields", help="fields of a request form")
     q.add_argument("service_desk_id", type=int)
     q.add_argument("request_type_id", type=int)
+    for name, text in (("transitions", "status changes you may make (e.g. cancel)"), ("approvals", "approval steps")):
+        q = desk.add_parser(name, help=f"{text} of a request")
+        q.add_argument("key")
+    writes: list[argparse.ArgumentParser] = []
+    q = desk.add_parser("create", help="file a new request from a form (asks for confirmation)")
+    writes.append(q)
+    q.add_argument("service_desk_id", type=int)
+    q.add_argument("request_type_id", type=int)
+    q.add_argument("--field", action="append", metavar="NAME=VALUE", help="field id or name and value; repeat")
+    q.add_argument("--values", metavar="FILE", help="JSON file {field id or name: value}")
+    q.add_argument("--file", action="append", type=Path, help="file to attach; repeat")
+    q = desk.add_parser("comment", help="add a public comment to a request (asks for confirmation)")
+    writes.append(q)
+    q.add_argument("key")
+    q.add_argument("text")
+    q = desk.add_parser("attach", help="attach files to a request (asks for confirmation)")
+    writes.append(q)
+    q.add_argument("key")
+    q.add_argument("files", nargs="+", type=Path)
+    q.add_argument("--comment")
+    q = desk.add_parser("transition", help="change the status of your request, e.g. cancel it (asks)")
+    writes.append(q)
+    q.add_argument("key")
+    q.add_argument("transition", help="id or name from `desk transitions`")
+    q.add_argument("--comment")
+    for name in ("approve", "decline"):
+        q = desk.add_parser(name, help=f"{name} an approval step where you are an approver (asks)")
+        writes.append(q)
+        q.add_argument("key")
+        q.add_argument("approval_id")
+        q.add_argument("--comment")
+    for q in writes:
+        q.add_argument("--dry-run", action="store_true", help="only check and show what would be sent")
+        q.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     p = sub.add_parser("lk", help="your personal cabinet on lk.hse.ru: timetable, grants, requests, read-only")
     lk = p.add_subparsers(dest="lk_cmd", required=True)
     lk.add_parser("profile", help="name, roles and study programmes")

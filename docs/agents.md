@@ -31,8 +31,9 @@ calendar deadlines across all courses, activity details (assignment status and
 feedback, page text, url targets, quiz info, folder files), the user's grade report,
 forum posts, file downloads. It can submit files to an assignment when writes are
 explicitly enabled. `Sop` covers the student evaluation of teaching (СОП) at
-`https://lms.hse.ru/rt` with the same SSO session, and `ServiceDesk` reads the user's requests on the HSE
-service desk `https://pmo.hse.ru` (Jira Service Management) read-only, and `Lk` reads the personal cabinet
+`https://lms.hse.ru/rt` with the same SSO session, and `ServiceDesk` covers the user's requests on the HSE
+service desk `https://pmo.hse.ru` (Jira Service Management): reading, and filing a request, commenting, attaching
+files, customer transitions and approvals, each with `dry_run`; and `Lk` reads the personal cabinet
 `https://lk.hse.ru` (timetable, programmes, scholarships, notifications, the unified list of requests) read-only.
 Separately, `Electives` reads the same user's course selection system (`https://courseselect.hse.ru`, alias
 `smartway.hse.ru`), including applying, choosing the schedule and withdrawing, and `Vkr` searches the public
@@ -122,7 +123,9 @@ MCP tools (server `hse-lms-mcp`): `whoami`, `list_courses`, `get_course`,
 
 Every MCP tool is on by default. `HSE_LMS_DISABLED_TOOLS` / `--disable-tools` (comma-separated names or
 `fnmatch` globs) removes tools, `HSE_LMS_READ_ONLY=1` / `--read-only` removes every destructive one
-(`submit_assignment`, `sop_submit`, `electives_apply`, `electives_choose_schedule`, `electives_withdraw`);
+(`submit_assignment`, `sop_submit`, `electives_apply`, `electives_choose_schedule`, `electives_withdraw`,
+`servicedesk_create_request`, `servicedesk_add_comment`, `servicedesk_add_attachments`,
+`servicedesk_transition_request`, `servicedesk_answer_approval`);
 `HSE_LMS_ALLOW_SUBMIT=0` and `HSE_LMS_ALLOW_SOP_SUBMIT=0` still work. `build_server(disabled_tools=...,
 read_only=...)` does the same in code.
 
@@ -146,8 +149,8 @@ allow_partial?)`.
 
 ### Service desk (`ServiceDesk`)
 
-`ServiceDesk(lms=None, **lms_kwargs)` logs in to pmo.hse.ru through the same Keycloak
-session and reads Atlassian's `/rest/servicedeskapi`. No create methods.
+`ServiceDesk(lms=None, **lms_kwargs)` logs in to pmo.hse.ru (Jira Service Management Data Center 10.3) through
+the same Keycloak session and uses Atlassian's `/rest/servicedeskapi`.
 
 | Method | Arguments | Returns |
 |---|---|---|
@@ -155,11 +158,36 @@ session and reads Atlassian's `/rest/servicedeskapi`. No create methods.
 | `request` | `key: str` | `SdRequestDetail` with `comments: list[SdComment]` |
 | `desks` | | `list[ServiceDeskInfo(id, name, key, url)]` |
 | `request_types` | `service_desk_id, search=None` | `list[SdRequestType]` |
-| `request_type_fields` | `service_desk_id, request_type_id` | `list[SdField(id, name, required, options)]` |
+| `request_type_fields` | `service_desk_id, request_type_id` | `list[SdField(id, name, required, options, type, items, custom)]` |
+| `transitions` | `key` | `list[SdTransition(id, name)]`: customer status changes, e.g. cancel |
+| `approvals` | `key` | `list[SdApproval(id, name, decision, can_answer, approvers)]` |
+| `create_request` | `service_desk_id, request_type_id, values, files=None, *, dry_run=False` | `SdWrite` |
+| `comment` | `key, body, *, dry_run=False` | `SdWrite` |
+| `attach` | `key, files, *, comment=None, dry_run=False` | `SdWrite` |
+| `transition` | `key, transition (id or name), *, comment=None, dry_run=False` | `SdWrite` |
+| `answer_approval` | `key, approval_id, decision ("approve" or "decline"), *, comment=None, dry_run=False` | `SdWrite` |
 | `get` | `path, params=None` | raw JSON of a GET on pmo.hse.ru |
 
-MCP tools: `servicedesk_list_requests`, `servicedesk_get_request`, `servicedesk_list_desks`,
-`servicedesk_list_request_types`, `servicedesk_get_request_type_fields`, all read-only.
+Writes check their input before sending: `create_request` reads the form and maps `values` (keyed by field id or
+field name) to Jira's input formats: options by value or label, lists for multi-selects, `"parent / child"` for
+cascading selects, `YYYY-MM-DD` dates, ISO date-times (Moscow time when naive), numbers, text. Unknown fields,
+options that are not allowed and empty required fields raise `ValueError`. `transition` and `answer_approval`
+check against `transitions` / `approvals` (`can_answer`). `SdWrite` holds `calls` (method, path, exact JSON body,
+uploaded file names; temporary file ids are placeholders in a dry run), a readable `summary`, `warnings`, and for a
+sent `create_request` the new `key` and `url`. Files (paths or `(name, bytes)`) are uploaded to
+`servicedesk/{id}/attachTemporaryFile` first, then go into the form's `attachment` field or, if the form has none,
+to `request/{key}/attachment` right after creation. Jira's refusal text comes back in `LmsError`. Apwide document
+fields (`custom` starts with `com.apwide.document.file-field`) cannot be filled through the API: a warning says so.
+Notification subscriptions (`request/{key}/notification`) are Cloud-only; this Jira answers 404, so there is no
+method for them.
+
+MCP tools: read-only `servicedesk_list_requests`, `servicedesk_get_request`, `servicedesk_list_desks`,
+`servicedesk_list_request_types`, `servicedesk_get_request_type_fields`, `servicedesk_list_transitions`,
+`servicedesk_list_approvals`; destructive, with `dry_run`: `servicedesk_create_request(service_desk_id,
+request_type_id, values, file_paths?, files?)`, `servicedesk_add_comment(key, body)`,
+`servicedesk_add_attachments(key, file_paths?, files?, comment?)`, `servicedesk_transition_request(key,
+transition, comment?)`, `servicedesk_answer_approval(key, approval_id, decision, comment?)`. Requests are official
+applications: never invent answers, show the dry run to the user and send only after they approve it.
 
 ### Personal cabinet (`Lk`)
 

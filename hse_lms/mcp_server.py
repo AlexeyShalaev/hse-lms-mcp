@@ -60,10 +60,13 @@ from .models import (
     LkProfile,
     LkSection,
     ModuleDetail,
+    SdApproval,
     SdField,
     SdRequest,
     SdRequestDetail,
     SdRequestType,
+    SdTransition,
+    SdWrite,
     SelectionOp,
     ServiceDeskInfo,
     SessionInfo,
@@ -86,15 +89,21 @@ Typical flow: list_courses, then get_course(course_id), then get_module(cmid, ty
 get_deadlines covers all courses at once; dates are in Europe/Moscow unless configured otherwise.
 cmid (course module id) comes from get_course or get_deadlines; it is the id= in /mod/<type>/view.php?id=.
 Tools that change something (submit_assignment, sop_submit, electives_apply, electives_choose_schedule,
-electives_withdraw) act on the user's real record: confirm with the user right before each call, naming what will be
-sent. The server owner may have switched any tool off.
+electives_withdraw, servicedesk_create_request, servicedesk_add_comment, servicedesk_add_attachments,
+servicedesk_transition_request, servicedesk_answer_approval) act on the user's real record: confirm with the user
+right before each call, naming what will be sent. The server owner may have switched any tool off.
 sop_* tools cover the student evaluation of teaching (СОП, lms.hse.ru/rt), same HSE login. It is anonymous but
 mandatory and its results count in decisions about teachers: every rating and comment must come from the user.
 Never invent or "suggest by default" answers. Before sop_submit show the user the full list of answers and send
 only after they approve it.
-servicedesk_* tools read the user's requests (обращения) on pmo.hse.ru, the HSE service desk, same HSE login:
-statuses, filled fields, staff replies, and the forms of request types. They never create a request: for
-applications (scholarship, dormitory, documents) help the user prepare the answers and let them submit in the browser.
+servicedesk_* tools cover the user's requests (обращения) on pmo.hse.ru, the HSE service desk, same HSE login:
+statuses, filled fields, staff replies, the forms of request types, customer transitions and approvals. They can
+also file a request (servicedesk_create_request), comment, attach files, cancel a request or answer an approval.
+Requests are official applications (scholarship, dormitory, documents): read the form with
+servicedesk_get_request_type_fields, prepare every answer together with the user and never invent one, run the write
+with dry_run, show the user the full list of fields and files, and send only after they approve it. The form lists
+every field, also those the portal shows only after some choice: fill only the ones that apply. Apwide file fields
+cannot be filled through the API; if a form needs one, the user files that request in the browser.
 lk_* tools read the personal cabinet lk.hse.ru, same HSE login: timetable (lk_get_schedule), study programmes,
 scholarships, notifications, news, and lk_list_claims, the one list of the user's requests across HSE back offices
 (pmo.hse.ru, bpm.hse.ru, Camunda). Read-only: they never file, cancel or change anything.
@@ -148,6 +157,16 @@ def _explain(fn: Callable[_P, _R]) -> Callable[_P, _R]:
             raise ToolError(f"{type(e).__name__}: {e}") from e
 
     return wrapper
+
+
+def _file_inputs(file_paths: list[str] | None, files: list[InlineFile] | None) -> list[FileInput]:
+    """Paths on the server's machine plus inline base64 files."""
+    items: list[FileInput] = [Path(p) for p in file_paths or []]
+    try:
+        items += [(f.name, base64.b64decode(f.content_base64, validate=True)) for f in files or []]
+    except binascii.Error as e:
+        raise ValueError(f"content_base64 is not valid base64: {e}") from e
+    return items
 
 
 def _env_flag(name: str) -> bool:
@@ -369,6 +388,91 @@ def build_server(
     def servicedesk_get_request_type_fields(service_desk_id: int, request_type_id: int) -> list[SdField]:
         """Fields of a request form with allowed values, to help the user prepare it. Nothing is submitted."""
         return desk().request_type_fields(service_desk_id, request_type_id)
+
+    @tool(annotations=READ)
+    @_explain
+    def servicedesk_list_transitions(
+        key: Annotated[str, Field(description="Issue key, e.g. ITSUPP-70734")],
+    ) -> list[SdTransition]:
+        """Status changes the user may make on their request, e.g. cancel it. Often empty."""
+        return desk().transitions(key)
+
+    @tool(annotations=READ)
+    @_explain
+    def servicedesk_list_approvals(
+        key: Annotated[str, Field(description="Issue key, e.g. ITSUPP-70734")],
+    ) -> list[SdApproval]:
+        """Approval steps of a request; can_answer means the user is an approver who has not answered yet."""
+        return desk().approvals(key)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def servicedesk_create_request(
+        service_desk_id: int,
+        request_type_id: int,
+        values: Annotated[
+            dict[str, Any],
+            Field(
+                description="{field id or name: value} from servicedesk_get_request_type_fields. Options by value "
+                "or label, a list for multi-selects, 'parent / child' for cascading selects, dates YYYY-MM-DD, "
+                "date-times ISO (Moscow time without an offset), numbers, text"
+            ),
+        ],
+        file_paths: Annotated[list[str] | None, Field(description="Files on the server's machine to attach")] = None,
+        files: Annotated[list[InlineFile] | None, Field(description="Files to attach, base64")] = None,
+        dry_run: Annotated[bool, Field(description="Only check and show what would be sent")] = False,
+    ) -> SdWrite:
+        """File a new request (an official application) on pmo.hse.ru. The values are checked against the form
+        first: required fields, allowed options, types. Real action on the user's record: run with dry_run, show
+        the user every field and file, and send only after they approve it."""
+        items = _file_inputs(file_paths, files)
+        return desk().create_request(service_desk_id, request_type_id, values, items or None, dry_run=dry_run)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def servicedesk_add_comment(
+        key: Annotated[str, Field(description="Issue key, e.g. ITSUPP-70734")],
+        body: Annotated[str, Field(min_length=1, description="Comment text, as the user wants it")],
+        dry_run: Annotated[bool, Field(description="Only check and show what would be sent")] = False,
+    ) -> SdWrite:
+        """Add a public comment to the user's request; staff see it. Confirm the text with the user first."""
+        return desk().comment(key, body, dry_run=dry_run)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def servicedesk_add_attachments(
+        key: Annotated[str, Field(description="Issue key, e.g. ITSUPP-70734")],
+        file_paths: Annotated[list[str] | None, Field(description="Files on the server's machine")] = None,
+        files: Annotated[list[InlineFile] | None, Field(description="Files, base64")] = None,
+        comment: Annotated[str | None, Field(description="Optional comment sent with the files")] = None,
+        dry_run: Annotated[bool, Field(description="Only check and show what would be sent")] = False,
+    ) -> SdWrite:
+        """Attach files to the user's request (public). Confirm the files with the user first."""
+        return desk().attach(key, _file_inputs(file_paths, files), comment=comment, dry_run=dry_run)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def servicedesk_transition_request(
+        key: Annotated[str, Field(description="Issue key, e.g. ITSUPP-70734")],
+        transition: Annotated[str, Field(description="Id or name from servicedesk_list_transitions")],
+        comment: Annotated[str | None, Field(description="Optional comment sent with the change")] = None,
+        dry_run: Annotated[bool, Field(description="Only check and show what would be sent")] = False,
+    ) -> SdWrite:
+        """Change the status of the user's request, e.g. cancel it. Usually cannot be undone: confirm first."""
+        return desk().transition(key, transition, comment=comment, dry_run=dry_run)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def servicedesk_answer_approval(
+        key: Annotated[str, Field(description="Issue key, e.g. ITSUPP-70734")],
+        approval_id: Annotated[str, Field(description="Approval id from servicedesk_list_approvals")],
+        decision: Literal["approve", "decline"],
+        comment: Annotated[str | None, Field(description="Optional comment")] = None,
+        dry_run: Annotated[bool, Field(description="Only check and show what would be sent")] = False,
+    ) -> SdWrite:
+        """Approve or decline an approval step where the user is an approver. The decision is final: confirm it
+        with the user first."""
+        return desk().answer_approval(key, approval_id, decision, comment=comment, dry_run=dry_run)
 
     @tool(annotations=READ)
     @_explain
@@ -682,12 +786,7 @@ def build_server(
             file_paths are paths on the server's machine; use files (base64) when the server is remote.
             If the submission already has files it is refused unless replace is true; replacing removes the
             old files, so confirm that with the user too."""
-            items: list[FileInput] = [Path(p) for p in file_paths or []]
-            try:
-                items += [(f.name, base64.b64decode(f.content_base64, validate=True)) for f in files or []]
-            except binascii.Error as e:
-                raise ValueError(f"content_base64 is not valid base64: {e}") from e
-            return client().submit_assignment(cmid, items, replace=replace)
+            return client().submit_assignment(cmid, _file_inputs(file_paths, files), replace=replace)
 
     @tool(annotations=SUBMIT)
     @_explain

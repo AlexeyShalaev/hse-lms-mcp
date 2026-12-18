@@ -221,6 +221,7 @@ class SdRequestType(BaseModel):
 class SdFieldOption(BaseModel):
     value: str
     label: str
+    children: list[SdFieldOption] = Field(default_factory=list, description="Cascading selects: second-level options")
 
 
 class SdField(BaseModel):
@@ -230,6 +231,55 @@ class SdField(BaseModel):
     required: bool = False
     options: list[SdFieldOption] = Field(default_factory=list)
     type: str | None = Field(default=None, description="Jira schema type: string, option, array, ...")
+    items: str | None = Field(default=None, description="For arrays: type of the items (option, string, attachment)")
+    custom: str | None = Field(default=None, description="Jira custom field type, e.g. ...customfieldtypes:select")
+
+
+class SdTransition(BaseModel):
+    """A status change the customer may make on their own request, e.g. cancel it."""
+
+    id: str
+    name: str
+
+
+class SdApprover(BaseModel):
+    name: str | None = None
+    decision: str | None = Field(default=None, description="approved | declined | pending")
+
+
+class SdApproval(BaseModel):
+    """An approval step of a request; ``can_answer`` means the user is one of its approvers."""
+
+    id: str
+    name: str = ""
+    decision: str | None = Field(default=None, description="Final decision: approved | declined | pending")
+    can_answer: bool = False
+    approvers: list[SdApprover] = Field(default_factory=list)
+    created: datetime | None = None
+    completed: datetime | None = None
+
+
+class SdCall(BaseModel):
+    """One HTTP call of a service desk write."""
+
+    method: str
+    path: str
+    json_body: Any = Field(default=None, description="JSON body; in a dry run temporary file ids are placeholders")
+    files: list[str] = Field(default_factory=list, description="Names of files sent as multipart (uploads)")
+
+
+class SdWrite(BaseModel):
+    """What a service desk write sent (or, with ``dry_run``, would send) to pmo.hse.ru."""
+
+    action: Literal["create", "comment", "attach", "transition", "approval"]
+    target: str = Field(description="Request key, or 'service desk id/request type id' for create")
+    sent: bool = Field(description="False for a dry run: nothing was sent")
+    calls: list[SdCall] = Field(description="HTTP calls in order")
+    summary: list[str] = Field(default_factory=list, description="What will be sent, readable: field: value")
+    warnings: list[str] = Field(default_factory=list)
+    key: str | None = Field(default=None, description="Key of the request, for create after sending")
+    url: str | None = None
+    note: str | None = Field(default=None, description="What happens next")
 
 
 # ---------------------------------------------------------------- personal cabinet (lk.hse.ru, "SmartPoint")
