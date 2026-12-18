@@ -24,6 +24,7 @@ nav = [
         { "Обращения в сервис-деск" = "guide/servicedesk.md" },
         { "Личный кабинет" = "guide/lk.md" },
         { "Курсы по выбору" = "guide/electives.md" },
+        { "Каталог ВКР" = "guide/vkr.md" },
     ] },
     { "API" = "reference/index.md" },
     { "Изменения" = "changelog.md" },

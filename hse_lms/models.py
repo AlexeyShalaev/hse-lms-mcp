@@ -503,3 +503,54 @@ class CourseSchedule(BaseModel):
     name: str | None = None
     status: str | None = None
     groups: list[ScheduleGroup] = Field(default_factory=list)
+
+
+class VkrPerson(BaseModel):
+    name: str
+    url: str | None = Field(default=None, description="Staff page on hse.ru, when the person has one")
+
+
+class VkrWork(BaseModel):
+    """A graduation thesis (VKR) from the public catalog www.hse.ru/edu/vkr/."""
+
+    id: int
+    title: str
+    student: str | None = None
+    supervisors: list[VkrPerson] = Field(default_factory=list)
+    year: int | None = None
+    level: str | None = Field(default=None, description="'Бакалавриат' or 'Магистратура'")
+    rating: int | None = Field(default=None, description="Grade on the 10-point scale, if published")
+    faculty: str | None = None
+    faculty_url: str | None = None
+    program: str | None = None
+    program_url: str | None = None
+    has_en_version: bool = Field(default=False, description="Title and abstract exist in English (lang='en')")
+    abstract: str | None = Field(default=None, description="Only in vkr.work(id), not in search results")
+    file_url: str | None = Field(default=None, description="Full text, when the author allowed it; vkr.work only")
+    file_date: datetime | None = None
+    url: str
+
+
+class VkrPage(BaseModel):
+    total: int = Field(description="Works matching the query")
+    page: int
+    pages: int
+    works: list[VkrWork] = Field(default_factory=list)
+
+
+class VkrOption(BaseModel):
+    value: str = Field(description="What to pass to search (faculty id, program value)")
+    title: str
+
+
+class VkrCampus(BaseModel):
+    id: str
+    title: str
+    faculties: list[VkrOption] = Field(default_factory=list)
+
+
+class VkrFilters(BaseModel):
+    campuses: list[VkrCampus] = Field(default_factory=list)
+    programs: list[VkrOption] = Field(default_factory=list)
+    years: list[int] = Field(default_factory=list)
+    ratings: list[VkrOption] = Field(default_factory=list)

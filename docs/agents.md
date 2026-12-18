@@ -35,7 +35,8 @@ explicitly enabled. `Sop` covers the student evaluation of teaching (СОП) at
 service desk `https://pmo.hse.ru` (Jira Service Management) read-only, and `Lk` reads the personal cabinet
 `https://lk.hse.ru` (timetable, programmes, scholarships, notifications, the unified list of requests) read-only.
 Separately, `Electives` reads the same user's course selection system (`https://courseselect.hse.ru`, alias
-`smartway.hse.ru`), including applying, choosing the schedule and withdrawing. It ships as a Python SDK, a CLI and an MCP server (stdio or
+`smartway.hse.ru`), including applying, choosing the schedule and withdrawing, and `Vkr` searches the public
+catalog of graduation theses (`https://www.hse.ru/edu/vkr/`, no login). It ships as a Python SDK, a CLI and an MCP server (stdio or
 streamable HTTP with a bearer token).
 
 **It does not** work with other Moodle sites, other universities or other people's
@@ -221,6 +222,26 @@ MCP tools: `electives_whoami`, `electives_list_operations`, `electives_get_campa
 `electives_get_schedule`, and the destructive `electives_apply`, `electives_choose_schedule`, `electives_withdraw`
 (all three take `dry_run`).
 
+### Graduation theses catalog (`Vkr`)
+
+`Vkr()` reads the public catalog www.hse.ru/edu/vkr/ (about 130 000 theses) through its JSON API
+`https://www.hse.ru/n/vkr/api`. No account, no session, nothing written; 0.5 s between requests.
+
+| Method | Args | Returns |
+|---|---|---|
+| `search` | `title, student, supervisor, faculty, program, year, level ('bachelor'/'master'), min_rating (7..10, "and above"), full_text, language, page` | `VkrPage` (`total`, `page`, `pages`, `works` without abstracts) |
+| `work` | `work_id, lang=None` | `VkrWork` with `abstract`, `file_url`, `file_date` |
+| `filters` | | `VkrFilters`: campuses with faculties (ids), programmes (`p…` values), years, grades; cached |
+| `suggest` | `kind ('title'/'student'/'supervisor'), query` | `list[str]`, at most 100 |
+| `download` | `work_id, dest_dir='.'` | `Path`; `LmsError` when the full text is not published |
+
+`faculty` takes an id or a name, `program` a `p…` value or a name: exact title first, then a unique substring;
+several matches raise `ValueError` listing them. An unknown id raises `LmsError`; an empty search returns
+`total=0`. `Vkr(lang='en')` or `work(id, lang='en')` returns English titles and abstracts where they exist.
+
+MCP tools: `vkr_search`, `vkr_get_work`, `vkr_list_filters`, `vkr_suggest`, `vkr_download_work` (saves into
+`<download dir>/vkr`). Do not walk every result page; narrow the search instead.
+
 ## Rules that hold or break the code
 
 1. One account per `Lms` and per MCP server process. Do not build a shared service that
@@ -301,6 +322,7 @@ files, no files to submit.
 | [Personal cabinet](guide/lk.md) | timetable, scholarships, notifications, requests on lk.hse.ru |
 | [Teaching evaluation](guide/sop.md) | СОП on lms.hse.ru: login chain, CLI, SDK, MCP tools |
 | [Course selection](guide/electives.md) | reading courseselect.hse.ru: token, CLI, SDK, MCP tools |
+| [Theses catalog](guide/vkr.md) | public catalog of graduation theses www.hse.ru/edu/vkr: CLI, SDK, MCP tools |
 | [Advanced](guide/advanced.md) | running the MCP server on your own host, submissions, the login chain |
 | [API reference](reference/index.md) | an exact signature or docstring — HTML only |
 | [Changelog](changelog.md) | what changed between versions |
