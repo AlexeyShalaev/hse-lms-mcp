@@ -365,6 +365,8 @@ class CampaignInfo(BaseModel):
 
 class ElectiveGroup(BaseModel):
     id: str
+    name: str | None = None
+    type: str | None = Field(default=None, description="'Группа' (seminar group) or 'Поток студентов' (lectures)")
     status: str | None = Field(default=None, description="Schedule status of this study group, if any")
 
 
@@ -395,13 +397,22 @@ class ElectiveCourses(BaseModel):
 
 
 class PlanSection(BaseModel):
+    """A node of the curriculum tree: a section, or a course inside one (``kind``)."""
+
     id: int | str
     parent_id: int | str | None = None
+    kind: Literal["section", "course"] = "section"
     name: str | None = None
     level: int | None = None
     credits: float | None = None
     capacity_from: Any = None
     capacity_to: Any = None
+    course_id: str | None = Field(default=None, description="Courses: proposal id, as in `courses` and `schedule`")
+    type: str | None = Field(default=None, description="Courses: e.g. 'Обязательный предмет'")
+    subject_class: str | None = None
+    modules: list[int] = Field(default_factory=list, description="Courses: modules (1-4) the course runs in")
+    lang: str | None = None
+    url: str | None = Field(default=None, description="Courses: the course programme page")
 
 
 class StudyPlan(BaseModel):
@@ -412,8 +423,32 @@ class StudyPlan(BaseModel):
     sections: list[PlanSection] = Field(default_factory=list)
 
 
+class ScheduleClass(BaseModel):
+    day: date | None = None
+    begin: str | None = None
+    end: str | None = None
+    kind: str | None = Field(default=None, description="e.g. 'Лекция', 'Семинар'")
+    room: str | None = None
+    building: str | None = None
+    lecturer: str | None = None
+    format: str | None = Field(default=None, description="e.g. 'Аудиторное', 'Онлайн'")
+
+
+class ScheduleGroup(BaseModel):
+    """One study group (seminar group or lecture stream) of a course, with its classes."""
+
+    id: str
+    name: str | None = None
+    type: str | None = Field(default=None, description="'Группа' or 'Поток студентов'")
+    quota: int | None = Field(default=None, description="Free places as the site shows them")
+    waiting: int | None = None
+    mine: bool = Field(default=False, description="The student is in this group (or has asked for it)")
+    status: str | None = Field(default=None, description="The student's status in this group, if any")
+    classes: list[ScheduleClass] = Field(default_factory=list)
+
+
 class CourseSchedule(BaseModel):
     course_id: str
     name: str | None = None
     status: str | None = None
-    schedule: Any = Field(default=None, description="As the API returned it; the shape is not documented")
+    groups: list[ScheduleGroup] = Field(default_factory=list)

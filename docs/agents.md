@@ -180,10 +180,13 @@ MCP tools: `lk_get_profile`, `lk_get_schedule`, `lk_list_grants`, `lk_list_notif
 
 ### Course selection (`Electives`)
 
-`Electives(*, token=None, host=None, op_id=None, token_file=True, min_interval=0.7, timeout=30.0,
-transport=None)`. The session is the site's `token` cookie (ADFS login, lives about an hour); there is
-no password login. Token order: argument, `HSE_LMS_ELECTIVES_TOKEN`, `<config dir>/electives.json`
-(written by `save_token` / `hse-lms electives token`, re-read on every call).
+`Electives(*, token=None, host=None, op_id=None, token_file=True, username=None, password=None,
+use_keyring=True, allow_password=True, min_interval=0.7, timeout=30.0, transport=None)`. The session is the
+site's `token` cookie (lives about an hour). Token order: a fresh login of this process, argument,
+`HSE_LMS_ELECTIVES_TOKEN`, `<config dir>/electives.json` (re-read on every call). When the token is missing or
+dead and the HSE password is stored (same sources as `Lms`), `call` logs in through ADFS (auth.hse.ru,
+implicit flow) once and retries; `login()` does it explicitly and writes `electives.json`. A rejected password
+is never retried in the process (`LoginError`); a second factor stops the login with `LoginError`.
 
 | Method | Arguments | Returns |
 |---|---|---|
@@ -191,9 +194,10 @@ no password login. Token order: argument, `HSE_LMS_ELECTIVES_TOKEN`, `<config di
 | `operations` | | `list[SelectionOp(id, name, campaign)]`, one per programme and year |
 | `campaign` | `op_id=None` | `CampaignInfo(stage, wave, campaign, ed_year, ...)` |
 | `courses` | `op_id=None` | `ElectiveCourses(courses: list[ElectiveCourse])`; `status` is the request status text, `None` = not requested |
-| `study_plan` | `op_id=None` | `StudyPlan(sections: list[PlanSection])`, a tree by `parent_id` |
+| `study_plan` | `op_id=None` | `StudyPlan(sections: list[PlanSection])`, a tree by `parent_id`; `kind` is `section` or `course` (with `course_id`, `modules`, `type`) |
 | `request_history` | `op_id=None` | `list[dict]` as returned, each with `kind` = `course` or `group` |
-| `schedule` | `proposal_id=None, op_id=None` | `list[CourseSchedule]`; `schedule` is the raw API payload |
+| `schedule` | `proposal_id=None, op_id=None` | `list[CourseSchedule(groups: list[ScheduleGroup(id, name, type, quota, mine, status, classes)])]`; `mine` = the student's group |
+| `login` | `password_prompt=None` | `ElectivesUser`; logs in via ADFS and saves the token |
 
 `op_id` may be omitted when the student has exactly one operation; with several, a
 `ValueError` lists them. There are no write methods. Between selection waves the site

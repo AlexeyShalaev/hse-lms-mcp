@@ -7,7 +7,8 @@ Configuration comes from the environment: ``HSE_LMS_COOKIE``, ``HSE_LMS_USERNAME
 (or ``HSE_LMS_PASSWORD_FILE``), ``HSE_LMS_HOME``, ``HSE_LMS_DOWNLOAD_DIR``, ``HSE_LMS_ALLOW_SUBMIT=1``,
 ``HSE_LMS_MCP_TOKEN``, ``HSE_LMS_ALLOW_SOP_SUBMIT=1`` (filling the teaching evaluation);
 for course selection ``HSE_LMS_ELECTIVES_TOKEN``, ``HSE_LMS_ELECTIVES_HOST``,
-``HSE_LMS_ELECTIVES_OP`` (or a token saved with ``hse-lms electives token``).
+``HSE_LMS_ELECTIVES_OP`` (or a token saved with ``hse-lms electives login`` / ``token``; with a stored password
+the client logs in through ADFS by itself).
 """
 
 from __future__ import annotations
@@ -87,8 +88,9 @@ lk_* tools read the personal cabinet lk.hse.ru, same HSE login: timetable (lk_ge
 scholarships, notifications, news, and lk_list_claims, the one list of the user's requests across HSE back offices
 (pmo.hse.ru, bpm.hse.ru, Camunda). Read-only: they never file, cancel or change anything.
 electives_* tools read course selection (courseselect.hse.ru / SmartWay): offered courses with request statuses,
-the study plan, request history and class schedules. They need a separate short-lived token; if a call says it
-is missing or expired, ask the user to copy the `token` cookie and run `hse-lms electives token`.
+the study plan, request history and class schedules by study group. The site has its own ADFS login, which the
+client does by itself with the stored HSE password; if a call still says the token is missing or expired, ask the
+user to run `hse-lms electives login` (or copy the `token` cookie into `hse-lms electives token`).
 They never file or withdraw requests. op_id is needed only when electives_list_operations returns several.
 """
 
@@ -423,7 +425,8 @@ def build_server(
             str | None, Field(description="Selection operation id; only when the student has several")
         ] = None,
     ) -> StudyPlan:
-        """The student's curriculum as a tree of sections with credits."""
+        """The student's curriculum as a tree: sections, and inside them courses (kind=course) with credits,
+        modules and the course id for electives_get_schedule."""
         return choice().study_plan(op_id)
 
     @server.tool(annotations=READ)
@@ -446,7 +449,8 @@ def build_server(
             str | None, Field(description="Selection operation id; only when the student has several")
         ] = None,
     ) -> list[CourseSchedule]:
-        """Class schedule of one course, or of every course with a request status."""
+        """Class schedule of one course, or of every course with a request status, split by study group.
+        mine=true marks the student's groups; the other groups of the course are the alternatives."""
         return choice().schedule(proposal_id, op_id)
 
     if submit:

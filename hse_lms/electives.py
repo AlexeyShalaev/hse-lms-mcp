@@ -5,8 +5,13 @@ characters, lives about an hour) that the site sets after an ADFS login at auth.
 twice: as the cookie and as the ``p_key`` query parameter, next to the student uuid (``v_id`` = ``v_student_id``)
 and the selection operation (``v_op``).
 
+Login: ``/auth/student/redirect/`` gives the ADFS address (implicit flow, ``response_type=id_token token``);
+after the password form ADFS sends the browser to ``/api/auth#access_token=...``, whose page forwards the fragment
+to ``/auth/student/adfs/?...``, and that response sets the ``token`` cookie. The client walks the same path with
+the stored HSE password (one attempt per process) when the token is missing or dead.
+
 Only reading is implemented. Calls that file, withdraw or change course requests are deliberately absent.
-The token never appears in errors, and ``p_key`` is masked in the ``httpx`` log.
+The token never appears in errors; ``p_key`` and the ADFS tokens are masked in the ``httpx`` log.
 """
 
 from __future__ import annotations
@@ -17,15 +22,19 @@ import os
 import re
 import threading
 import time
+from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from types import TracebackType
 from typing import Any
+from urllib.parse import parse_qsl
 
 import httpx
+from bs4 import BeautifulSoup
 
 from .__version__ import __version__
-from .config import config_dir, private_write
-from .errors import LmsError, ServiceUnavailableError, SessionExpiredError, UnsafeRedirectError
+from .config import CredentialProvider, config_dir, private_write
+from .errors import LmsError, LoginError, ServiceUnavailableError, SessionExpiredError, UnsafeRedirectError
 from .models import (
     CampaignInfo,
     CourseSchedule,
@@ -34,6 +43,8 @@ from .models import (
     ElectiveGroup,
     ElectivesUser,
     PlanSection,
+    ScheduleClass,
+    ScheduleGroup,
     SelectionOp,
     StudyPlan,
 )
@@ -43,19 +54,25 @@ __all__ = ["ELECTIVES_HOSTS", "Electives"]
 ELECTIVES_HOSTS = ("courseselect.hse.ru", "smartway.hse.ru")
 _SECRET_KEYS = frozenset({"token", "password", "login", "p_key"})
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{8,256}")
+ADFS_HOST = "auth.hse.ru"
+_CALLBACK = "/api/auth"
+_EXCHANGE = "/auth/student/adfs/"
+_REDIRECTS = (301, 302, 303, 307, 308)
 _EXPIRED = (
-    "the courseselect token is missing or expired (it lives about an hour): log in to courseselect.hse.ru in the "
-    "browser, copy the `token` cookie and run `hse-lms electives token`, or set HSE_LMS_ELECTIVES_TOKEN"
+    "the courseselect token is missing or expired (it lives about an hour) and there is no stored HSE password "
+    "to log in with: save it once with `hse-lms login --setup`, or log in to courseselect.hse.ru in the browser, "
+    "copy the `token` cookie and run `hse-lms electives token`, or set HSE_LMS_ELECTIVES_TOKEN"
 )
+_LOGGED_SECRET = re.compile(r"\b(p_key|access_token|id_token)=[^&\s\"']+")
 
 
 class _MaskKey(logging.Filter):
-    """httpx logs full request URLs at INFO; the session token travels in ``p_key``."""
+    """httpx logs full request URLs at INFO; the session token travels in ``p_key``, ADFS tokens in the login."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         msg = record.getMessage()
-        if "p_key=" in msg:
-            record.msg, record.args = re.sub(r"p_key=[^&\s\"']+", "p_key=***", msg), None
+        if _LOGGED_SECRET.search(msg):
+            record.msg, record.args = _LOGGED_SECRET.sub(r"\1=***", msg), None
         return True
 
 
@@ -95,7 +112,8 @@ def _bool(v: Any) -> bool | None:
 
 
 def _str(v: Any) -> str | None:
-    return None if v is None or v == "" else str(v)
+    """The site pads names with spaces to show nesting; the tree is in ``level``/``parent_id`` instead."""
+    return None if v is None or str(v).strip() == "" else str(v).strip()
 
 
 def _clean(d: dict[str, Any], used: set[str]) -> dict[str, Any]:
@@ -128,7 +146,12 @@ def _course(d: dict[str, Any]) -> ElectiveCourse:
         if isinstance(s, dict)
     }
     groups = [
-        ElectiveGroup(id=str(g["id"]), status=statuses.get(str(g["id"])))
+        ElectiveGroup(
+            id=str(g["id"]),
+            name=_str(g.get("group_name")),
+            type=_str(g.get("group_type")),
+            status=statuses.get(str(g["id"])),
+        )
         for g in d.get("groups") or []
         if isinstance(g, dict) and g.get("id") is not None
     ]
@@ -152,6 +175,57 @@ def _course(d: dict[str, Any]) -> ElectiveCourse:
     )
 
 
+def _day(v: Any) -> date | None:
+    """``2027.03.01`` (what the schedule returns) or ISO ``2027-03-01``."""
+    try:
+        return date.fromisoformat(str(v)[:10].replace(".", "-"))
+    except ValueError:
+        return None
+
+
+def _class(d: dict[str, Any]) -> ScheduleClass:
+    begin, _, end = str(d.get("time") or "").partition("-")
+    online = d.get("online")
+    return ScheduleClass(
+        day=_day(d.get("date")),
+        begin=begin.strip() or None,
+        end=end.strip() or None,
+        kind=_str(d.get("type")),
+        room=_str(d.get("auditorium")),
+        building=_str(d.get("place")),
+        lecturer=_str(d.get("lecturer")),
+        format=_str(online.get("desription") or online.get("description")) if isinstance(online, dict) else None,
+    )
+
+
+def _plan_node(s: dict[str, Any], levels: dict[Any, int]) -> PlanSection:
+    if s.get("section_name") is not None or s.get("id") is None:
+        return PlanSection(
+            id=s["id_sp"] if s.get("id_sp") is not None else "",
+            parent_id=s.get("parent_id"),
+            name=_str(s.get("section_name")),
+            level=_int(s.get("section_level")),
+            credits=_float(s.get("section_credits")),
+            capacity_from=s.get("group_capacity_from"),
+            capacity_to=s.get("group_capacity_to"),
+        )
+    parent = levels.get(s.get("parent_id"))
+    return PlanSection(
+        id=s["id_sp"] if s.get("id_sp") is not None else str(s["id"]),
+        parent_id=s.get("parent_id"),
+        kind="course",
+        name=_str(s.get("name")),
+        level=parent + 1 if parent is not None else None,
+        credits=_float(s.get("credits")),
+        course_id=str(s["id"]),
+        type=_str(s.get("type")),
+        subject_class=_str(s.get("subject_class")),
+        modules=[m for m in range(1, 5) if _int(s.get(f"period{m}"))],
+        lang=_str(s.get("lang")),
+        url=_str(s.get("pud")),
+    )
+
+
 def _rows(payload: Any) -> list[dict[str, Any]]:
     """``{"data": [...]}`` or a bare list, items that are objects."""
     data = payload.get("data") if isinstance(payload, dict) else payload
@@ -167,6 +241,10 @@ class Electives:
         host: ``courseselect.hse.ru`` (default, or ``HSE_LMS_ELECTIVES_HOST``) or ``smartway.hse.ru``.
         op_id: default selection operation; else ``HSE_LMS_ELECTIVES_OP``, else the only one the student has.
         token_file: where `save_token` writes. ``True`` = default path, ``None``/``False`` = never read or write.
+        username, password: HSE login for the ADFS step; else the same sources as `Lms` (env, keyring,
+            ``credentials.json``).
+        use_keyring: look up the password in the OS keyring.
+        allow_password: ``False`` = never log in with the password, only use a given or saved token.
         min_interval: minimum seconds between two requests.
         timeout: HTTP timeout in seconds.
         transport: custom httpx transport (tests use ``httpx.MockTransport``).
@@ -179,6 +257,10 @@ class Electives:
         host: str | None = None,
         op_id: str | None = None,
         token_file: Path | str | bool | None = True,
+        username: str | None = None,
+        password: str | None = None,
+        use_keyring: bool = True,
+        allow_password: bool = True,
         min_interval: float = 0.7,
         timeout: float = 30.0,
         transport: httpx.BaseTransport | None = None,
@@ -197,6 +279,12 @@ class Electives:
         env = os.environ.get("HSE_LMS_ELECTIVES_TOKEN")
         self._fixed = parse_token(token) if token else (parse_token(env) if env else None)
         self.op_id = op_id or os.environ.get("HSE_LMS_ELECTIVES_OP") or None
+        self.creds = CredentialProvider(username, password, use_keyring=use_keyring)
+        self.allow_password = allow_password
+        self._password_rejected = False
+        self._live: str | None = None
+        self._renewing = False
+        self._transport = transport
         self.min_interval = min_interval
         self.http = httpx.Client(
             base_url=f"https://{host}",
@@ -238,6 +326,8 @@ class Electives:
         self._user = self._ops = None
 
     def _token(self) -> str:
+        if self._live:
+            return self._live
         if self._fixed:
             return self._fixed
         if self.token_file and self.token_file.exists():
@@ -249,6 +339,107 @@ class Electives:
                 return parse_token(str(saved))
         raise SessionExpiredError(_EXPIRED)
 
+    # ---------------------------------------------------------------- login
+
+    def can_login(self) -> bool:
+        """Whether `login` has what it needs: a stored HSE login and password, and no rejection in this process."""
+        if not self.allow_password or self._password_rejected:
+            return False
+        user = self.creds.username()
+        return bool(user and self.creds.password(user))
+
+    def _credentials(self, password_prompt: Callable[[str], str | None] | None) -> tuple[str, str]:
+        if self._password_rejected:
+            raise LoginError("the password was already rejected in this process; not retrying (lockout risk)")
+        user = self.creds.username()
+        pw = self.creds.password(user) if user and self.allow_password else None
+        if not pw and user and password_prompt and self.allow_password:
+            pw = password_prompt(user)
+        if not user or not pw:
+            raise SessionExpiredError(_EXPIRED)
+        return user, pw
+
+    def _hop(self, c: httpx.Client, method: str, url: httpx.URL | str, **kwargs: Any) -> httpx.Response:
+        self._wait()
+        return c.request(method, url, **kwargs)
+
+    def _adfs(self, c: httpx.Client, r: httpx.Response, url: httpx.URL) -> tuple[httpx.Response, httpx.URL, bool]:
+        """Follow redirects inside auth.hse.ru. Returns the last response, its URL and whether ADFS has sent the
+        browser back to the courseselect callback (then the URL is the callback with the token fragment)."""
+        for _ in range(10):
+            if r.status_code not in _REDIRECTS:
+                return r, url, False
+            loc = url.join(r.headers.get("location", ""))
+            if loc.host != ADFS_HOST:
+                if loc.scheme != "https" or loc.host != self.host or loc.path != _CALLBACK:
+                    raise UnsafeRedirectError(f"the ADFS login went to {loc.host}{loc.path}; stopped")
+                return r, loc, True
+            url = loc
+            r = self._hop(c, "GET", url)
+        raise LoginError(f"too many redirects at {ADFS_HOST}")
+
+    def login(self, password_prompt: Callable[[str], str | None] | None = None) -> ElectivesUser:
+        """Log in through ADFS (auth.hse.ru) with the HSE password and keep the fresh token (in memory and in
+        ``electives.json``). One password attempt per process: a rejection is never retried (AD lockout).
+
+        Raises:
+            SessionExpiredError: no stored login and password (and no prompt).
+            LoginError: ADFS rejected the password or asked for something else (a second factor).
+            UnsafeRedirectError: the flow tried to leave auth.hse.ru and the courseselect host.
+        """
+        with self._lock:
+            user, pw = self._credentials(password_prompt)
+            headers = {"User-Agent": self.http.headers["User-Agent"]}
+            with httpx.Client(
+                timeout=self.http.timeout, transport=self._transport, follow_redirects=False, headers=headers
+            ) as c:
+                r = self._hop(c, "GET", f"https://{self.host}/auth/student/redirect/")
+                try:
+                    url = httpx.URL(str(r.json()["url"]))
+                except (ValueError, KeyError, TypeError) as e:
+                    raise LoginError(f"{self.host} did not give the ADFS login address (HTTP {r.status_code})") from e
+                if url.scheme != "https" or url.host != ADFS_HOST:
+                    raise UnsafeRedirectError(f"the login address points to {url.host}, not {ADFS_HOST}; stopped")
+                r, url, back = self._adfs(c, self._hop(c, "GET", url), url)
+                if not back:
+                    soup = BeautifulSoup(r.text, "html.parser")
+                    field = soup.find("input", attrs={"name": "Password"})
+                    form = field.find_parent("form") if field else None
+                    if form is None:
+                        raise LoginError(
+                            f"{ADFS_HOST} asked for something other than the password (a second factor?); log in "
+                            "in the browser and use `hse-lms electives token`"
+                        )
+                    action = url.join(str(form.get("action") or ""))
+                    if action.scheme != "https" or action.host != ADFS_HOST:
+                        raise UnsafeRedirectError(f"the ADFS form posts to {action.host}; stopped")
+                    data = {str(i["name"]): str(i.get("value") or "") for i in form.find_all("input") if i.get("name")}
+                    data.pop("Kmsi", None)
+                    data.update({"UserName": user, "Password": pw, "AuthMethod": "FormsAuthentication"})
+                    r, url, back = self._adfs(c, self._hop(c, "POST", action, data=data), action)
+                    if not back:
+                        self._password_rejected = True
+                        err = BeautifulSoup(r.text, "html.parser").find(id="errorText")
+                        text = err.get_text(" ", strip=True) if err else ""
+                        raise LoginError(f"{ADFS_HOST} rejected the login: {text or f'HTTP {r.status_code}'}")
+                fragment = dict(parse_qsl(url.fragment))
+                if not fragment.get("access_token") and not fragment.get("id_token"):
+                    raise LoginError(f"{ADFS_HOST} sent no token back to {self.host}")
+                r = self._hop(c, "GET", f"https://{self.host}{_EXCHANGE}", params=fragment)
+                raw = r.cookies.get("token")
+                if not raw:
+                    raise LoginError(f"{self.host} did not set the session cookie after the ADFS login")
+                token = parse_token(raw)
+            self._live = token
+            self._user = self._ops = None
+            if self.token_file:
+                private_write(self.token_file, json.dumps({"token": token, "host": self.host}))
+            self._renewing = True
+            try:
+                return self.user()
+            finally:
+                self._renewing = False
+
     # ------------------------------------------------------------ transport
 
     def _wait(self) -> None:
@@ -258,9 +449,21 @@ class Electives:
         self._last = time.monotonic()
 
     def call(self, method: str, params: dict[str, str] | None = None) -> Any:
-        """GET ``/hse/<method>`` with the token cookie and return the parsed JSON. Read-only methods only."""
+        """GET ``/hse/<method>`` with the token cookie and return the parsed JSON. Read-only methods only.
+        A missing or dead token is renewed once through `login` when a password is stored."""
         if not re.fullmatch(r"[a-z0-9_]+", method):
             raise ValueError(f"bad method name {method!r}")
+        try:
+            return self._call(method, params)
+        except SessionExpiredError:
+            if self._renewing or not self.can_login():
+                raise
+        self.login()
+        if params and "p_key" in params:
+            params = {**params, "p_key": self._token()}
+        return self._call(method, params)
+
+    def _call(self, method: str, params: dict[str, str] | None) -> Any:
         token = self._token()
         with self._lock:
             self._wait()
@@ -386,24 +589,16 @@ class Electives:
         op = self.resolve_op(op_id)
         d = self.call("myplan2", self._params(op))
         data: dict[str, Any] = d["data"] if isinstance(d, dict) and isinstance(d.get("data"), dict) else {}
+        levels: dict[Any, int] = {}
+        nodes = []
+        for s in data.get("variable") or []:
+            if isinstance(s, dict):
+                node = _plan_node(s, levels)
+                if node.level is not None:
+                    levels[node.id] = node.level
+                nodes.append(node)
         return StudyPlan(
-            op_id=op,
-            stage=_int(data.get("stage")),
-            wave=_int(data.get("wave")),
-            base=data.get("base"),
-            sections=[
-                PlanSection(
-                    id=s["id_sp"] if s.get("id_sp") is not None else "",
-                    parent_id=s.get("parent_id"),
-                    name=_str(s.get("section_name")),
-                    level=_int(s.get("section_level")),
-                    credits=_float(s.get("section_credits")),
-                    capacity_from=s.get("group_capacity_from"),
-                    capacity_to=s.get("group_capacity_to"),
-                )
-                for s in data.get("variable") or []
-                if isinstance(s, dict)
-            ],
+            op_id=op, stage=_int(data.get("stage")), wave=_int(data.get("wave")), base=data.get("base"), sections=nodes
         )
 
     def request_history(self, op_id: str | None = None) -> list[dict[str, Any]]:
@@ -421,15 +616,35 @@ class Electives:
 
     def schedule(self, proposal_id: str | None = None, op_id: str | None = None) -> list[CourseSchedule]:
         """Class schedule of one course (``proposal_id`` from `courses`) or, without it, of every course
-        that has a request status (one call per course)."""
+        that has a request status (one call per course), split by study group. ``mine`` marks the groups the
+        student is in, so the other groups of a course are the alternatives to choose from."""
         op = self.resolve_op(op_id)
+        known = {c.id: c for c in self.courses(op).courses}
         if proposal_id:
-            targets = [ElectiveCourse(id=str(proposal_id))]
+            targets = [known.get(str(proposal_id)) or ElectiveCourse(id=str(proposal_id))]
         else:
-            targets = [c for c in self.courses(op).courses if c.status]
+            targets = [c for c in known.values() if c.status]
         params = self._params(op)
         out = []
         for c in targets:
-            raw = self.call("schedule", {**params, "p_id": c.id})
-            out.append(CourseSchedule(course_id=c.id, name=c.name, status=c.status, schedule=raw))
+            mine = {g.id: g for g in c.groups}
+            groups: dict[str, ScheduleGroup] = {}
+            for row in _rows(self.call("schedule", {**params, "p_id": c.id})):
+                gid = str(row.get("group_id") or "")
+                if gid not in groups:
+                    own = mine.get(gid)
+                    groups[gid] = ScheduleGroup(
+                        id=gid,
+                        name=_str(row.get("group_name")),
+                        type=_str(row.get("group_type")),
+                        quota=_int(row.get("group_quota")),
+                        waiting=_int(row.get("waiting")),
+                        mine=own is not None,
+                        status=(own.status if own else None) or _str(row.get("enroll_status_name")),
+                    )
+                groups[gid].classes.append(_class(row))
+            for g in groups.values():
+                g.classes.sort(key=lambda k: (k.day or date.max, k.begin or ""))
+            ordered = sorted(groups.values(), key=lambda g: (not g.mine, g.type or "", g.name or ""))
+            out.append(CourseSchedule(course_id=c.id, name=c.name, status=c.status, groups=ordered))
         return out

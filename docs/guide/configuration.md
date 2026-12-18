@@ -33,7 +33,7 @@ Lms(cookie="MoodleSession=...")  # или просто значение
 | `lk.json` | токен доступа lk.hse.ru, пока он действителен (около суток), права 600 |
 | `credentials.json` | логин и пароль, если нет связки ключей |
 | `config.json` | только логин |
-| `electives.json` | токен courseselect.hse.ru, права 600; пишет `hse-lms electives token` |
+| `electives.json` | токен courseselect.hse.ru, права 600; пишут `hse-lms electives login` и `token`, обновляет клиент |
 
 Каталог: `$HSE_LMS_HOME`, иначе `$XDG_CONFIG_HOME/hse-lms`, иначе `~/.config/hse-lms`.
 `Lms(session_file=None)` или `hse-lms --no-session-file` держат сессию только в памяти.

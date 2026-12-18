@@ -246,6 +246,18 @@ _COMMANDS: dict[str, Callable[[Lms, argparse.Namespace], str]] = {
 # ------------------------------------------------------------- electives (courseselect.hse.ru)
 
 
+def _el_login(el: Electives, a: argparse.Namespace) -> str:
+    prompt: Callable[[str], str | None] | None = None
+    if sys.stdin.isatty():
+
+        def prompt(user: str) -> str | None:
+            return getpass.getpass(f"Password for {user}: ")
+
+    user = el.login(password_prompt=prompt)
+    where = f"saved to {el.token_file}" if el.token_file else "kept in memory"
+    return _dump(user) if a.json else f"OK: logged in via ADFS as {user.fio or user.email}; token {where}"
+
+
 def _el_token(el: Electives, a: argparse.Namespace) -> str:
     raw = sys.stdin.readline() if a.stdin or not sys.stdin.isatty() else getpass.getpass("courseselect token: ")
     el.save_token(raw)
@@ -285,10 +297,16 @@ def _el_plan(el: Electives, a: argparse.Namespace) -> str:
     res = el.study_plan(a.op)
     if a.json:
         return _dump(res)
-    return "\n".join(
-        f"{'  ' * max((s.level or 1) - 1, 0)}{s.name} ({s.credits if s.credits is not None else '?'} cr.)"
-        for s in res.sections
-    )
+    lines = []
+    for s in res.sections:
+        pad = "  " * max((s.level or 1) - 1, 0)
+        cr = f"{s.credits:g}" if s.credits is not None else "?"
+        if s.kind == "course":
+            mods = f", modules {','.join(map(str, s.modules))}" if s.modules else ""
+            lines.append(f"{pad}- {s.name} ({cr} cr.{mods}; {s.type or '?'})  [{s.course_id}]")
+        else:
+            lines.append(f"{pad}{s.name} ({cr} cr.)")
+    return "\n".join(lines)
 
 
 def _el_history(el: Electives, a: argparse.Namespace) -> str:
@@ -297,10 +315,33 @@ def _el_history(el: Electives, a: argparse.Namespace) -> str:
 
 
 def _el_schedule(el: Electives, a: argparse.Namespace) -> str:
-    return _dump(el.schedule(a.proposal_id, a.op))
+    res = el.schedule(a.proposal_id, a.op)
+    if a.json:
+        return _dump(res)
+    lines = []
+    for c in res:
+        lines.append(f"{c.name or c.course_id}  [{c.status or 'no request'}]")
+        if not c.groups:
+            lines.append("  no classes published")
+        for g in c.groups:
+            mark = "*" if g.mine else " "
+            extra = "; ".join(x for x in (f"places {g.quota}" if g.quota is not None else "", g.status or "") if x)
+            lines.append(f" {mark} {g.name or g.id} ({g.type or '?'}{'; ' + extra if extra else ''})")
+            for k in g.classes if a.classes else []:
+                when = f"{k.day:%a %d.%m.%Y}" if k.day else "?"
+                lines.append(
+                    f"      {when} {k.begin or '?'}-{k.end or '?'}  {k.kind or ''}  {k.room or ''}  {k.lecturer or ''}"
+                )
+            if not a.classes and g.classes:
+                first, last = g.classes[0], g.classes[-1]
+                slots = sorted({f"{k.day:%a} {k.begin}" for k in g.classes if k.day and k.begin})
+                span = f"{first.day:%d.%m}-{last.day:%d.%m.%Y}" if first.day and last.day else "?"
+                lines.append(f"      {len(g.classes)} classes, {span}: {', '.join(slots)}")
+    return "\n".join(lines)
 
 
 _EL_COMMANDS: dict[str, Callable[[Electives, argparse.Namespace], str]] = {
+    "login": _el_login,
     "token": _el_token,
     "whoami": _el_whoami,
     "ops": _el_ops,
@@ -320,6 +361,7 @@ def build_electives_parser() -> argparse.ArgumentParser:
     ap.add_argument("--op", help="selection operation id, when you have several (see `ops`)")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("login", help="log in via ADFS with the stored HSE password and save the token")
     p = sub.add_parser("token", help="save the `token` cookie copied from the browser (it lives about an hour)")
     p.add_argument("--stdin", action="store_true", help="read the token from stdin instead of prompting")
     sub.add_parser("whoami", help="check the token")
@@ -327,10 +369,11 @@ def build_electives_parser() -> argparse.ArgumentParser:
     sub.add_parser("campaign", help="stage and wave of the campaign")
     p = sub.add_parser("courses", help="courses with your request status")
     p.add_argument("--all", action="store_true", help="also courses you have not requested")
-    sub.add_parser("plan", help="your study plan sections")
+    sub.add_parser("plan", help="your study plan: sections and courses")
     sub.add_parser("history", help="status changes of your requests")
     p = sub.add_parser("schedule", help="class schedule of one course or of all your courses")
     p.add_argument("proposal_id", nargs="?", help="course id from `courses`; omit for all")
+    p.add_argument("--classes", action="store_true", help="list every class, not a summary per group")
     return ap
 
 

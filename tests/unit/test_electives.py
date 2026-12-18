@@ -13,15 +13,19 @@ import httpx
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from hse_lms import Electives, ServiceUnavailableError, SessionExpiredError, UnsafeRedirectError, cli
+from hse_lms import Electives, LoginError, ServiceUnavailableError, SessionExpiredError, UnsafeRedirectError, cli
 from hse_lms.electives import parse_token
 from hse_lms.mcp_server import build_server
 from tests.unit.fake_electives import (
     COURSE_A,
     COURSE_B,
     GROUP_A,
+    GROUP_B,
+    LOGIN,
+    NEW_TOKEN,
     OP,
     OP2,
+    PASSWORD,
     STUDENT,
     TOKEN,
     FakeCourseSelect,
@@ -33,7 +37,14 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    for name in ("HSE_LMS_ELECTIVES_TOKEN", "HSE_LMS_ELECTIVES_HOST", "HSE_LMS_ELECTIVES_OP"):
+    for name in (
+        "HSE_LMS_ELECTIVES_TOKEN",
+        "HSE_LMS_ELECTIVES_HOST",
+        "HSE_LMS_ELECTIVES_OP",
+        "HSE_LMS_USERNAME",
+        "HSE_LMS_PASSWORD",
+        "HSE_LMS_PASSWORD_FILE",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HSE_LMS_HOME", str(tmp_path))
 
@@ -105,6 +116,165 @@ def test__token__corrupt_file__session_expired(tmp_path: Path) -> None:
     # Act / Assert
     with pytest.raises(SessionExpiredError):
         el.user()
+
+
+# ---------------------------------------------------------------- ADFS login
+
+
+def with_password(fake: FakeCourseSelect, **kwargs: Any) -> Electives:
+    kwargs.setdefault("token", None)
+    return make_electives(fake, username=LOGIN, password=PASSWORD, **kwargs)
+
+
+def test__login__adfs_form__token_saved_600(tmp_path: Path) -> None:
+    # Arrange
+    fake = FakeCourseSelect(token=NEW_TOKEN)
+    el = with_password(fake, token_file=True)
+
+    # Act
+    user = el.login()
+
+    # Assert
+    assert user.student_id == STUDENT
+    assert fake.logins == 1
+    path = tmp_path / "electives.json"
+    assert json.loads(path.read_text())["token"] == NEW_TOKEN
+    if os.name == "posix":
+        assert path.stat().st_mode & 0o777 == 0o600
+    hosts = [(r.method, r.url.host, r.url.path) for r in fake.calls]
+    assert ("POST", "auth.hse.ru", "/adfs/oauth2/authorize") in hosts
+    assert all(h in {"auth.hse.ru", "courseselect.hse.ru"} for _, h, _ in hosts)
+
+
+def test__login__live_adfs_session__no_password_post() -> None:
+    # Arrange
+    fake = FakeCourseSelect(adfs="sso")
+
+    # Act
+    with_password(fake).login()
+
+    # Assert
+    assert fake.logins == 0
+
+
+def test__dead_token__renewed_once_via_adfs__call_retried() -> None:
+    # Arrange: the client holds an old token, the site has issued a new one
+    fake = FakeCourseSelect(token=NEW_TOKEN)
+    el = with_password(fake, token=TOKEN)
+
+    # Act
+    ops = el.operations()
+
+    # Assert
+    assert [o.id for o in ops] == [OP]
+    assert fake.logins == 1
+    assert fake.calls[-1].url.params["p_key"] == NEW_TOKEN
+
+
+def test__no_token_but_password__logs_in() -> None:
+    fake = FakeCourseSelect()
+    assert with_password(fake).user().fio == "Test Student"
+    assert fake.logins == 1
+
+
+def test__login__wrong_password__login_error__never_retried() -> None:
+    # Arrange
+    fake = FakeCourseSelect(password="other")
+    el = with_password(fake)
+
+    # Act / Assert
+    with pytest.raises(LoginError, match="Неверный идентификатор"):
+        el.login()
+    with pytest.raises(LoginError, match="already rejected"):
+        el.login()
+    with pytest.raises(SessionExpiredError):
+        el.user()
+    assert fake.logins == 1
+    assert not el.can_login()
+
+
+def test__login__second_factor__login_error_without_post() -> None:
+    # Arrange
+    fake = FakeCourseSelect(adfs="mfa")
+
+    # Act / Assert
+    with pytest.raises(LoginError, match="second factor"):
+        with_password(fake).login()
+    assert fake.logins == 0
+
+
+def test__login__redirect_off_site__refused() -> None:
+    with pytest.raises(UnsafeRedirectError, match=r"evil\.example"):
+        with_password(FakeCourseSelect(adfs="evil")).login()
+
+
+def test__login__no_cookie_after_exchange__login_error() -> None:
+    with pytest.raises(LoginError, match="session cookie"):
+        with_password(FakeCourseSelect(exchange_cookie=False)).login()
+
+
+@pytest.mark.parametrize(
+    "body", [{"nope": 1}, {"url": "https://evil.example/adfs/oauth2/authorize"}, {"url": "http://auth.hse.ru/x"}]
+)
+def test__login__bad_redirect_address__refused(body: dict[str, Any]) -> None:
+    # Arrange
+    el = Electives(
+        token_file=None,
+        username=LOGIN,
+        password=PASSWORD,
+        use_keyring=False,
+        min_interval=0,
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=body)),
+    )
+
+    # Act / Assert
+    with pytest.raises((LoginError, UnsafeRedirectError)):
+        el.login()
+
+
+def test__login__no_password__session_expired_with_hint() -> None:
+    # Arrange
+    fake = FakeCourseSelect()
+    el = make_electives(fake, token=None, username=LOGIN)
+
+    # Act / Assert
+    with pytest.raises(SessionExpiredError, match="hse-lms login --setup"):
+        el.login()
+    assert fake.calls == []
+
+
+def test__login__prompt_used_when_nothing_stored() -> None:
+    # Arrange
+    fake = FakeCourseSelect()
+    el = make_electives(fake, token=None, username=LOGIN)
+
+    # Act
+    el.login(password_prompt=lambda user: PASSWORD if user == LOGIN else None)
+
+    # Assert
+    assert fake.logins == 1
+
+
+def test__login__allow_password_false__never_logs_in() -> None:
+    # Arrange
+    fake = FakeCourseSelect(token=NEW_TOKEN)
+    el = with_password(fake, token=TOKEN, allow_password=False)
+
+    # Act / Assert
+    with pytest.raises(SessionExpiredError):
+        el.user()
+    assert fake.logins == 0
+
+
+def test__httpx_log__adfs_tokens_masked(caplog: pytest.LogCaptureFixture) -> None:
+    # Act
+    with caplog.at_level(logging.INFO, logger="httpx"):
+        with_password(FakeCourseSelect()).login()
+
+    # Assert
+    assert "access_token=***" in caplog.text
+    assert "access_token=at" not in caplog.text
+    assert TOKEN not in caplog.text
 
 
 # ---------------------------------------------------------------- hosts
@@ -223,18 +393,29 @@ def test__courses__l_and_o_merged() -> None:
         "3-4",
         False,
     )
-    assert [(g.id, g.status) for g in a.groups] == [(GROUP_A, "Включена в ИУП")]
+    assert [(g.id, g.name, g.type, g.status) for g in a.groups] == [(GROUP_A, "DE_G_1", "Группа", "Включена в ИУП")]
     assert a.extra == {"pud": "https://example.invalid/pud", "special_id": 1120738}
     assert b.status is None
     assert b.groups == []
 
 
-def test__study_plan__tree() -> None:
+def test__study_plan__tree_of_sections_and_courses() -> None:
+    # Act
     plan = make_electives(FakeCourseSelect()).study_plan()
-    assert [(s.id, s.parent_id, s.name, s.level, s.credits) for s in plan.sections] == [
-        (1, None, "Variable part", 1, 30.0),
-        (2, 1, "Electives", 2, 12.0),
+
+    # Assert
+    assert [(s.id, s.parent_id, s.kind, s.name, s.level, s.credits) for s in plan.sections] == [
+        (1, None, "section", "Variable part", 1, 30.0),
+        (2, 1, "section", "Electives", 2, 12.0),
+        (3, 2, "course", "Data Engineering", 3, 6.0),
     ]
+    course = plan.sections[2]
+    assert (course.course_id, course.type, course.modules, course.url) == (
+        COURSE_A,
+        "Предмет по выбору",
+        [3, 4],
+        "https://example.invalid/pud",
+    )
 
 
 def test__request_history__both_kinds__secrets_dropped() -> None:
@@ -242,9 +423,30 @@ def test__request_history__both_kinds__secrets_dropped() -> None:
     assert hist == [{"kind": "course", "status": "Принята", "discipline_name": "Data Engineering"}]
 
 
-def test__schedule__one_course() -> None:
-    res = make_electives(FakeCourseSelect()).schedule(COURSE_A)
-    assert [(s.course_id, s.schedule["data"][0]["kind"]) for s in res] == [(COURSE_A, "Лекция")]
+def test__schedule__one_course__groups_mine_first_classes_sorted() -> None:
+    # Act
+    (res,) = make_electives(FakeCourseSelect()).schedule(COURSE_A)
+
+    # Assert
+    assert (res.course_id, res.name, res.status) == (COURSE_A, "Data Engineering", "Включена в ИУП")
+    assert [(g.id, g.name, g.mine, g.status, g.quota) for g in res.groups] == [
+        (GROUP_A, "DE_G_1", True, "Включена в ИУП", 3),
+        (GROUP_B, "DE_G_2", False, None, 0),
+    ]
+    first = res.groups[0].classes[0]
+    assert (str(first.day), first.begin, first.end, first.kind, first.room, first.format) == (
+        "2027-01-12",
+        "18:10",
+        "19:30",
+        "Лекция",
+        "R101",
+        "Аудиторное",
+    )
+
+
+def test__schedule__unknown_course__still_fetched() -> None:
+    (res,) = make_electives(FakeCourseSelect()).schedule(COURSE_B)
+    assert (res.course_id, res.groups) == (COURSE_B, [])
 
 
 def test__schedule__all__only_courses_with_status() -> None:
@@ -351,9 +553,13 @@ def run(capsys: pytest.CaptureFixture[str], *argv: str) -> str:
         (["campaign"], "campaign 3, stage 1, wave 2"),
         (["courses"], "Включена в ИУП"),
         (["courses", "--all"], "Not Requested"),
-        (["plan"], "  Electives (12.0 cr.)"),
+        (["plan"], "  Electives (12 cr.)"),
+        (["plan"], "- Data Engineering (6 cr., modules 3,4; Предмет по выбору)"),
         (["history"], "Data Engineering"),
-        (["schedule", COURSE_A], "Лекция"),
+        (["schedule", COURSE_A], " * DE_G_1 (Группа; places 3; Включена в ИУП)"),
+        (["schedule", COURSE_A], "2 classes, 12.01-19.01.2027: Tue 18:10"),
+        (["schedule", COURSE_A, "--classes"], "Tue 12.01.2027 18:10-19:30  Лекция  R101"),
+        (["schedule", COURSE_B], "no classes published"),
         (["--json", "courses"], '"credits_required": 12'),
         (["--json", "whoami"], STUDENT),
     ],
@@ -394,6 +600,23 @@ def test__cli__token__saved_from_stdin(
 
     # Assert
     assert "token belongs to Test Student" in out
+    assert TOKEN not in out
+    assert json.loads((tmp_path / "electives.json").read_text())["token"] == TOKEN
+
+
+def test__cli__login__via_adfs(
+    cli_fake: FakeCourseSelect, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.delenv("HSE_LMS_ELECTIVES_TOKEN")
+    monkeypatch.setenv("HSE_LMS_USERNAME", LOGIN)
+    monkeypatch.setenv("HSE_LMS_PASSWORD", PASSWORD)
+
+    # Act
+    out = run(capsys, "electives", "login")
+
+    # Assert
+    assert "logged in via ADFS as Test Student" in out
     assert TOKEN not in out
     assert json.loads((tmp_path / "electives.json").read_text())["token"] == TOKEN
 
