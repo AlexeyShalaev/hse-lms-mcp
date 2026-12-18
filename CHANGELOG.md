@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.7.0...hse-lms-mcp-v0.8.0) (2026-12-18)
+
+
+### Features
+
+* **vkr:** public catalog of graduation theses (www.hse.ru/edu/vkr) ([#22](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/22)) ([dd54828](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/dd54828f7f97b720e59a1a0d50d7668c188599b6))
+
 ## [0.7.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.6.0...hse-lms-mcp-v0.7.0) (2026-12-18)
 
 
