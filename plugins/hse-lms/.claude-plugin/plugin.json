@@ -1,0 +1,79 @@
+{
+  "name": "hse-lms",
+  "displayName": "HSE LMS (unofficial)",
+  "version": "0.9.0",
+  "description": "Unofficial MCP server for HSE University study systems: SmartLMS (edu.hse.ru) courses, deadlines, grades, files and submissions, the personal cabinet (lk.hse.ru), course selection, the service desk, teaching evaluation, the theses catalog and the class timetable. Runs on your computer through uvx; your login and password never leave it except to sign in to HSE.",
+  "author": {
+    "name": "Alexey Shalaev",
+    "url": "https://github.com/AlexeyShalaev"
+  },
+  "homepage": "https://alexeyshalaev.github.io/hse-lms-mcp/",
+  "repository": "https://github.com/AlexeyShalaev/hse-lms-mcp",
+  "license": "Apache-2.0",
+  "keywords": [
+    "hse",
+    "hse-university",
+    "moodle",
+    "smartlms",
+    "lms",
+    "deadlines",
+    "courseselect",
+    "mcp"
+  ],
+  "network": {
+    "hosts": [
+      "edu.hse.ru",
+      "saml.hse.ru",
+      "auth.hse.ru",
+      "lms.hse.ru",
+      "lk.hse.ru",
+      "pmo.hse.ru",
+      "courseselect.hse.ru",
+      "smartway.hse.ru",
+      "www.hse.ru",
+      "hse.ru",
+      "pypi.org",
+      "files.pythonhosted.org"
+    ]
+  },
+  "userConfig": {
+    "username": {
+      "type": "string",
+      "title": "HSE login",
+      "description": "Your HSE e-mail login (name@edu.hse.ru). Leave empty if you saved it with `hse-lms login --setup`.",
+      "default": ""
+    },
+    "password": {
+      "type": "string",
+      "title": "HSE password",
+      "description": "Your HSE password, kept in the app's secure storage and used only to sign in to HSE. Leave empty if you saved it with `hse-lms login --setup`.",
+      "sensitive": true
+    },
+    "read_only": {
+      "type": "boolean",
+      "title": "Read only",
+      "description": "Switch off every tool that changes something in HSE systems (submissions, requests, course selection).",
+      "default": false
+    },
+    "disabled_tools": {
+      "type": "string",
+      "title": "Disabled tools",
+      "description": "Tool names or globs to switch off, comma-separated, e.g. electives_*,sop_submit.",
+      "default": ""
+    }
+  },
+  "mcpServers": {
+    "hse-lms": {
+      "command": "uvx",
+      "args": [
+        "hse-lms-mcp@latest"
+      ],
+      "env": {
+        "HSE_LMS_USERNAME": "${user_config.username}",
+        "HSE_LMS_PASSWORD": "${user_config.password}",
+        "HSE_LMS_READ_ONLY": "${user_config.read_only}",
+        "HSE_LMS_DISABLED_TOOLS": "${user_config.disabled_tools}"
+      }
+    }
+  }
+}

@@ -23,6 +23,16 @@
         {
           "type": "generic",
           "path": "hse_lms/__version__.py"
+        },
+        {
+          "type": "json",
+          "path": "plugins/hse-lms/.claude-plugin/plugin.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "plugins/hse-lms/plugin.json",
+          "jsonpath": "$.version"
         }
       ]
     }

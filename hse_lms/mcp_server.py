@@ -22,6 +22,7 @@ import fnmatch
 import functools
 import hmac
 import os
+import re
 import sys
 import threading
 from collections.abc import Awaitable, Callable, MutableMapping, Sequence
@@ -193,6 +194,25 @@ def _file_inputs(file_paths: list[str] | None, files: list[InlineFile] | None) -
     except binascii.Error as e:
         raise ValueError(f"content_base64 is not valid base64: {e}") from e
     return items
+
+
+_PLACEHOLDER = re.compile(r"\$\{[^}]*\}")
+
+
+def drop_unset_settings(environ: MutableMapping[str, str] | None = None) -> list[str]:
+    """Forget ``HSE_LMS_*`` variables that a plugin host passed without a value.
+
+    Claude Code, Claude Desktop and Codex fill a server's environment from the plugin's settings. A setting the
+    user left empty may arrive as ``""`` or as the unexpanded ``${user_config.name}``; either would otherwise be
+    taken as a login, a password or a tool pattern. Returns the names that were dropped.
+    """
+    env = os.environ if environ is None else environ
+    gone = [
+        k for k, v in env.items() if k.startswith("HSE_LMS_") and (not v.strip() or _PLACEHOLDER.fullmatch(v.strip()))
+    ]
+    for k in gone:
+        del env[k]
+    return gone
 
 
 def _env_flag(name: str) -> bool:
@@ -1175,6 +1195,7 @@ def http_app(server: MCPServer, host: str, token: str, *, no_auth: bool = False)
 
 
 def run(argv: Sequence[str] | None = None) -> None:
+    drop_unset_settings()
     a = build_parser().parse_args(argv)
     server = build_server(
         allow_submit=a.allow_submit,

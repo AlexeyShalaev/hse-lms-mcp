@@ -122,6 +122,42 @@ class _Stop:
         raise SystemExit(0)
 
 
+def test__drop_unset_settings__empty_and_unexpanded__dropped() -> None:
+    # Arrange
+    env = {
+        "HSE_LMS_USERNAME": "${user_config.username}",
+        "HSE_LMS_PASSWORD": "",
+        "HSE_LMS_DISABLED_TOOLS": "  ",
+        "HSE_LMS_READ_ONLY": "false",
+        "HSE_LMS_DOWNLOAD_DIR": "~/x${HOME}",
+        "PATH": "",
+    }
+
+    # Act
+    gone = mcp_server.drop_unset_settings(env)
+
+    # Assert
+    assert sorted(gone) == ["HSE_LMS_DISABLED_TOOLS", "HSE_LMS_PASSWORD", "HSE_LMS_USERNAME"]
+    assert env == {"HSE_LMS_READ_ONLY": "false", "HSE_LMS_DOWNLOAD_DIR": "~/x${HOME}", "PATH": ""}
+
+
+def test__run__plugin_placeholders__not_used_as_settings(no_tool_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    monkeypatch.setenv("HSE_LMS_DISABLED_TOOLS", "${user_config.disabled_tools}")
+    monkeypatch.setenv("HSE_LMS_READ_ONLY", "${user_config.read_only}")
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(mcp_server, "build_server", lambda **kw: seen.update(kw) or _Stop())
+
+    # Act
+    with pytest.raises(SystemExit):
+        mcp_server.run([])
+
+    # Assert
+    assert "HSE_LMS_DISABLED_TOOLS" not in mcp_server.os.environ
+    assert "HSE_LMS_READ_ONLY" not in mcp_server.os.environ
+    assert len(tools(build_server())) >= len(WRITE_TOOLS)
+
+
 def test__tools__read_tools__annotated_read_only() -> None:
     # Act
     found = tools(build_server())
