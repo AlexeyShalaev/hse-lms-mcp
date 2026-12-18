@@ -392,7 +392,7 @@ class Electives:
         self._password_rejected = False
         self._live: str | None = None
         self._renewing = False
-        self._last_write = 0.0
+        self._last_write: float | None = None
         self._transport = transport
         self.min_interval = min_interval
         self.http = httpx.Client(
@@ -810,7 +810,7 @@ class Electives:
     # -------------------------------------------------------------- writing
 
     def _post_disciplines(self, op: str, body: dict[str, Any], *, wait: bool = False) -> Any:
-        left = self._last_write + _WRITE_GAP - time.monotonic()
+        left = 0.0 if self._last_write is None else self._last_write + _WRITE_GAP - time.monotonic()
         if left > 0 and wait:
             time.sleep(left)
         elif left > 0:
