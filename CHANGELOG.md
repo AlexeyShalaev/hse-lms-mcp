@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.8.0...hse-lms-mcp-v0.9.0) (2026-12-18)
+
+
+### Features
+
+* **electives:** every catalog tab, minor, free places and group load ([#24](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/24)) ([57d86e4](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/57d86e42ddcb15ca4ce925f0bf651a9ac7f7eabd))
+* **lk:** full personal cabinet coverage: services, request forms, staff, FAQ and small writes ([#28](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/28)) ([380e1ef](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/380e1ef496a4acc5e44c61a779899cc1d6e94980))
+* **ruz:** public class timetable of any group or teacher (RUZ data on www.hse.ru) ([#27](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/27)) ([1727fcb](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/1727fcb9696eac6b93a7c56ecefdd3fbf7c13109))
+* **servicedesk:** file requests, comment, attach files, customer transitions and approvals on pmo.hse.ru ([#26](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/26)) ([aba03cd](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/aba03cdcd16c2ecbac6a6cd5e3bfebe036649e1d))
+
 ## [0.8.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.7.0...hse-lms-mcp-v0.8.0) (2026-12-18)
 
 
