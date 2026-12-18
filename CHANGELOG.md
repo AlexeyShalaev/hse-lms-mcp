@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.5.0...hse-lms-mcp-v0.6.0) (2026-12-18)
+
+
+### Features
+
+* **electives:** МагоЛего catalog with free places ([#18](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/18)) ([267ac8b](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/267ac8b6c855428af9c7aeb21a23002a8d53218c))
+
 ## [0.5.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.4.0...hse-lms-mcp-v0.5.0) (2026-12-18)
 
 
