@@ -37,7 +37,9 @@ files, customer transitions and approvals, each with `dry_run`; and `Lk` reads t
 `https://lk.hse.ru` (timetable, programmes, scholarships, notifications, the unified list of requests) read-only.
 Separately, `Electives` reads the same user's course selection system (`https://courseselect.hse.ru`, alias
 `smartway.hse.ru`), including applying, choosing the schedule and withdrawing, and `Vkr` searches the public
-catalog of graduation theses (`https://www.hse.ru/edu/vkr/`, no login). It ships as a Python SDK, a CLI and an MCP server (stdio or
+catalog of graduation theses (`https://www.hse.ru/edu/vkr/`, no login), and `Ruz` reads the public class timetable of
+any study group or teacher (the data of ruz.hse.ru, served by www.hse.ru, no login). It ships as a Python SDK, a CLI and
+an MCP server (stdio or
 streamable HTTP with a bearer token).
 
 **It does not** work with other Moodle sites, other universities or other people's
@@ -272,6 +274,32 @@ several matches raise `ValueError` listing them. An unknown id raises `LmsError`
 MCP tools: `vkr_search`, `vkr_get_work`, `vkr_list_filters`, `vkr_suggest`, `vkr_download_work` (saves into
 `<download dir>/vkr`). Do not walk every result page; narrow the search instead.
 
+### Public class timetable (`Ruz`)
+
+`Ruz()` reads the HSE timetable (РУЗ) of any study group or teacher. ruz.hse.ru itself answers only inside the HSE
+network (outside, every path redirects to www.hse.ru/eduland/schedule/), so the client uses the same data that
+www.hse.ru shows on programme and staff pages: `https://www.hse.ru/n/api/timetable2`. No account, nothing written;
+0.5 s between requests. For the user's own timetable prefer `Lk().schedule()` / `lk_get_schedule`.
+
+| Method | Args | Returns |
+|---|---|---|
+| `programs` | `query, level=None ('bachelor'/'master'), limit=20` | `list[RuzProgram]`: title, level, campus, form, programme `url` |
+| `program` | `url` (programme site or its `/timetable` page) | `RuzProgramTimetable`: `courses` with `groups` (`id`, `name`), `pairs` (class times), `modules` with dates |
+| `teachers` | `query` (3+ letters), `limit=10` | `list[RuzTeacher]`: `person_id`, `name`, `url`, `positions` |
+| `schedule` | `kind ('group'/'lecturer'/'person'), id, start=None, days=7` (1..366) | `list[RuzLesson]` sorted by day and time |
+| `lecturer_ids` | `person_id` | lecturer ids of a staff member, read from `www.hse.ru/org/persons/<id>` |
+| `lecturer_pages` | `lecturer_ids` | `{lecturer id: staff page url}` |
+| `settings` | `unit` | raw timetable settings of an org unit (cached) |
+
+`RuzLesson`: `id, day, begin, end` (campus local time), `pair, discipline, kind, auditorium, auditorium_id, building,
+online, lecturers` (`id, name, rank, email`), `groups` (`id, name`), `stream, subgroup, links, note`.
+`kind='person'` merges every lecturer id of that staff member. Periods over 180 days are fetched in pieces (the API
+limit). An unknown id returns `[]`, the same as a period without classes: the API does not tell them apart. Student,
+room and e-mail timetables are not public. A group's timetable lists every flow tied to it (for example all English
+groups). Programme and staff pages must be on `*.hse.ru` (`UnsafeRedirectError` otherwise).
+
+MCP tools: `ruz_search_programs`, `ruz_get_program`, `ruz_search_teachers`, `ruz_get_schedule`, all read-only.
+
 ## Rules that hold or break the code
 
 1. One account per `Lms` and per MCP server process. Do not build a shared service that
@@ -353,6 +381,7 @@ files, no files to submit.
 | [Teaching evaluation](guide/sop.md) | СОП on lms.hse.ru: login chain, CLI, SDK, MCP tools |
 | [Course selection](guide/electives.md) | reading courseselect.hse.ru: token, CLI, SDK, MCP tools |
 | [Theses catalog](guide/vkr.md) | public catalog of graduation theses www.hse.ru/edu/vkr: CLI, SDK, MCP tools |
+| [Public timetable](guide/ruz.md) | timetable of any group or teacher (РУЗ data on www.hse.ru): CLI, SDK, MCP tools |
 | [Advanced](guide/advanced.md) | running the MCP server on your own host, submissions, the login chain |
 | [API reference](reference/index.md) | an exact signature or docstring — HTML only |
 | [Changelog](changelog.md) | what changed between versions |

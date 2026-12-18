@@ -25,6 +25,7 @@ nav = [
         { "Личный кабинет" = "guide/lk.md" },
         { "Курсы по выбору" = "guide/electives.md" },
         { "Каталог ВКР" = "guide/vkr.md" },
+        { "Расписание РУЗ" = "guide/ruz.md" },
     ] },
     { "API" = "reference/index.md" },
     { "Изменения" = "changelog.md" },

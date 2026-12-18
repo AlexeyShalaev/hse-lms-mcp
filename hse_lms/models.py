@@ -608,3 +608,83 @@ class VkrFilters(BaseModel):
     programs: list[VkrOption] = Field(default_factory=list)
     years: list[int] = Field(default_factory=list)
     ratings: list[VkrOption] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------- public timetable (RUZ)
+
+
+class RuzProgram(BaseModel):
+    """An HSE degree programme from the www.hse.ru catalog."""
+
+    id: int
+    title: str
+    level: str | None = Field(default=None, description="'ba' (bachelor) or 'ma' (master)")
+    campus: str | None = None
+    form: str | None = Field(default=None, description="Очная, Заочная, ...")
+    url: str = Field(description="Programme site; pass it to ruz.program() for its groups")
+
+
+class RuzRef(BaseModel):
+    id: int = Field(description="Timetable id (oid)")
+    name: str
+
+
+class RuzCourse(BaseModel):
+    course: str = Field(description="Year of study as the site labels it, e.g. '1 курс'")
+    groups: list[RuzRef] = Field(default_factory=list, description="Study groups with their timetable ids")
+
+
+class RuzPair(BaseModel):
+    number: int
+    begin: str = Field(description="HH:MM, local time of the campus")
+    end: str
+
+
+class RuzModule(BaseModel):
+    name: str
+    start: date
+    end: date
+
+
+class RuzProgramTimetable(BaseModel):
+    title: str
+    url: str = Field(description="The programme's timetable page")
+    unit: int | None = Field(default=None, description="Org unit id of the page")
+    campus: str | None = Field(default=None, description="msk, spb, nnov, perm")
+    courses: list[RuzCourse] = Field(default_factory=list)
+    pairs: list[RuzPair] = Field(default_factory=list, description="Class times of the campus")
+    modules: list[RuzModule] = Field(default_factory=list, description="Study modules (terms) and their dates")
+
+
+class RuzTeacher(BaseModel):
+    person_id: int = Field(description="Staff page id, www.hse.ru/org/persons/<id>; schedule(kind='person') takes it")
+    name: str
+    url: str
+    positions: list[str] = Field(default_factory=list, description="'Position, unit' for each job")
+
+
+class RuzLecturer(BaseModel):
+    id: int | None = Field(default=None, description="Lecturer timetable id: schedule(kind='lecturer') takes it")
+    name: str
+    rank: str | None = Field(default=None, description="Доцент, Профессор, ...")
+    email: str | None = None
+
+
+class RuzLesson(BaseModel):
+    id: int = Field(description="Lesson id in the timetable")
+    day: date
+    begin: str = Field(description="HH:MM, local time of the campus")
+    end: str
+    pair: int | None = Field(default=None, description="Number of the class period in the day")
+    discipline: str
+    kind: str | None = Field(default=None, description="Лекция, Семинар, Практическое занятие, Экзамен, ...")
+    auditorium: str | None = None
+    auditorium_id: int | None = None
+    building: str | None = None
+    online: bool = Field(default=False, description="The class is held online")
+    lecturers: list[RuzLecturer] = Field(default_factory=list)
+    groups: list[RuzRef] = Field(default_factory=list, description="Groups or flows the lesson is for")
+    stream: str | None = None
+    subgroup: str | None = None
+    links: list[str] = Field(default_factory=list, description="Online class links, 'description: url'")
+    note: str | None = None
