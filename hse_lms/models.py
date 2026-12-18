@@ -397,6 +397,40 @@ class ElectiveCourses(BaseModel):
     courses: list[ElectiveCourse] = Field(default_factory=list)
 
 
+class CatalogCourse(BaseModel):
+    """A course on offer in one tab of the catalog, e.g. a факультатив from another faculty or campus."""
+
+    id: str = Field(description="Proposal id; pass it to the schedule call")
+    name: str | None = None
+    credits: float | None = None
+    tab_id: int | None = None
+    tab: str | None = None
+    campus: str | None = None
+    faculty: str | None = None
+    department: str | None = None
+    lang: str | None = None
+    format: str | None = Field(default=None, description="e.g. 'онлайн', 'очно'")
+    ed_form: str | None = None
+    modules: list[int] = Field(default_factory=list, description="Modules (1-4) the course runs in")
+    paid: bool = Field(default=False, description="The course costs money ('paid' or 'ispaid' in the API)")
+    min_grade: float | None = Field(default=None, description="Minimum grade required to apply, 0 = none")
+    max_count: int | None = Field(default=None, description="How many students it takes")
+    audience: str | None = Field(default=None, description="'aud_scope', e.g. 'для всех'")
+    status: str | None = Field(default=None, description="The student's request status, if any")
+    url: str | None = Field(default=None, description="The course programme page")
+    extra: dict[str, Any] = Field(default_factory=dict, description="Other fields exactly as the API returned them")
+
+
+class ElectiveCatalog(BaseModel):
+    op_id: str
+    tab_id: int
+    stage: int | None = None
+    wave: int | None = None
+    credits_required: Any = None
+    student_grade: Any = None
+    courses: list[CatalogCourse] = Field(default_factory=list)
+
+
 class PlanSection(BaseModel):
     """A node of the curriculum tree: a section, or a course inside one (``kind``)."""
 

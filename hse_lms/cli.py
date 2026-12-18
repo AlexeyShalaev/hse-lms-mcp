@@ -293,6 +293,29 @@ def _el_courses(el: Electives, a: argparse.Namespace) -> str:
     return "\n".join(lines)
 
 
+def _el_catalog(el: Electives, a: argparse.Namespace) -> str:
+    res = el.catalog(a.tab, a.op)
+    if a.json:
+        return _dump(res)
+    rows = [c for c in res.courses if not a.module or a.module in c.modules]
+    lines = [f"tab {res.tab_id}, stage {res.stage}, wave {res.wave}; {len(rows)} of {len(res.courses)} courses"]
+    for c in sorted(rows, key=lambda c: (c.modules, c.name or "")):
+        mods = ",".join(map(str, c.modules)) or "?"
+        flags = "; ".join(
+            x
+            for x in (
+                c.campus if c.campus and c.campus != "Москва" else "",
+                "PAID" if c.paid else "",
+                f"min grade {c.min_grade:g}" if c.min_grade else "",
+                c.status or "",
+            )
+            if x
+        )
+        cr = f"{c.credits:g}" if c.credits is not None else "?"
+        lines.append(f"{cr:>3} cr  m{mods:<5} {c.name or '?'}{f'  ({flags})' if flags else ''}  [{c.id}]")
+    return "\n".join(lines)
+
+
 def _el_plan(el: Electives, a: argparse.Namespace) -> str:
     res = el.study_plan(a.op)
     if a.json:
@@ -348,6 +371,7 @@ _EL_COMMANDS: dict[str, Callable[[Electives, argparse.Namespace], str]] = {
     "campaign": _el_campaign,
     "courses": _el_courses,
     "plan": _el_plan,
+    "catalog": _el_catalog,
     "history": _el_history,
     "schedule": _el_schedule,
 }
@@ -370,6 +394,9 @@ def build_electives_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("courses", help="courses with your request status")
     p.add_argument("--all", action="store_true", help="also courses you have not requested")
     sub.add_parser("plan", help="your study plan: sections and courses")
+    p = sub.add_parser("catalog", help="courses on offer: факультативы (tab 3) by default")
+    p.add_argument("--tab", type=int, default=3, help="catalog tab id (3 = факультативы)")
+    p.add_argument("--module", type=int, choices=range(1, 5), help="only courses that run in this module")
     sub.add_parser("history", help="status changes of your requests")
     p = sub.add_parser("schedule", help="class schedule of one course or of all your courses")
     p.add_argument("proposal_id", nargs="?", help="course id from `courses`; omit for all")

@@ -14,7 +14,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from hse_lms import Electives, LoginError, ServiceUnavailableError, SessionExpiredError, UnsafeRedirectError, cli
-from hse_lms.electives import parse_token
+from hse_lms.electives import _modules, parse_token
 from hse_lms.mcp_server import build_server
 from tests.unit.fake_electives import (
     COURSE_A,
@@ -418,6 +418,45 @@ def test__study_plan__tree_of_sections_and_courses() -> None:
     )
 
 
+def test__catalog__free_electives_mapped() -> None:
+    # Act
+    cat = make_electives(FakeCourseSelect()).catalog()
+
+    # Assert
+    assert (cat.tab_id, cat.wave, cat.student_grade) == (3, 2, -1)
+    vc, paid = cat.courses
+    assert (vc.id, vc.name, vc.credits, vc.modules, vc.paid, vc.format, vc.lang, vc.max_count, vc.url) == (
+        "cat-1",
+        "Venture Capital",
+        3.0,
+        [3, 4],
+        False,
+        "онлайн",
+        "Русский",
+        105,
+        "https://example.invalid/vc",
+    )
+    assert vc.extra == {"ruz_exists": 1}
+    assert (paid.paid, paid.modules, paid.min_grade, paid.campus) == (True, [4], 7.0, "Пермь")
+
+
+def test__catalog__other_tab__param_sent() -> None:
+    # Arrange
+    fake = FakeCourseSelect()
+
+    # Act
+    cat = make_electives(fake).catalog(tab_id=1)
+
+    # Assert
+    assert cat.courses == []
+    assert fake.calls[-1].url.params["v_tab_id"] == "1"
+
+
+@pytest.mark.parametrize(("raw", "expected"), [("{3,4}", [3, 4]), ("1-3", [1, 2, 3]), ([4, "2"], [2, 4]), (None, [])])
+def test__modules__formats(raw: Any, expected: list[int]) -> None:
+    assert _modules(raw) == expected
+
+
 def test__request_history__both_kinds__secrets_dropped() -> None:
     hist = make_electives(FakeCourseSelect()).request_history()
     assert hist == [{"kind": "course", "status": "Принята", "discipline_name": "Data Engineering"}]
@@ -560,6 +599,9 @@ def run(capsys: pytest.CaptureFixture[str], *argv: str) -> str:
         (["schedule", COURSE_A], "2 classes, 12.01-19.01.2027: Tue 18:10"),
         (["schedule", COURSE_A, "--classes"], "Tue 12.01.2027 18:10-19:30  Лекция  R101"),
         (["schedule", COURSE_B], "no classes published"),
+        (["catalog"], "tab 3, stage 1, wave 2; 2 of 2 courses"),
+        (["catalog"], "Paid Course  (Пермь; PAID; min grade 7)"),
+        (["catalog", "--module", "3"], "1 of 2 courses"),
         (["--json", "courses"], '"credits_required": 12'),
         (["--json", "whoami"], STUDENT),
     ],
@@ -661,6 +703,7 @@ def test__mcp__electives_tools__all_read_only() -> None:
         "electives_get_campaign",
         "electives_list_courses",
         "electives_get_study_plan",
+        "electives_list_catalog",
         "electives_get_request_history",
         "electives_get_schedule",
     }
@@ -676,6 +719,7 @@ def test__mcp__electives_tools__all_read_only() -> None:
         ("electives_list_courses", {}, "Data Engineering"),
         ("electives_get_study_plan", {"op_id": OP}, "Variable part"),
         ("electives_get_request_history", {}, "Принята"),
+        ("electives_list_catalog", {}, "Venture Capital"),
         ("electives_get_schedule", {"proposal_id": COURSE_A}, "Лекция"),
     ],
 )
