@@ -33,6 +33,7 @@ Lms(cookie="MoodleSession=...")  # или просто значение
 | `lk.json` | токен доступа lk.hse.ru, пока он действителен (около суток), права 600 |
 | `credentials.json` | логин и пароль, если нет связки ключей |
 | `config.json` | только логин |
+| `electives.json` | токен courseselect.hse.ru, права 600; пишут `hse-lms electives login` и `token`, обновляет клиент |
 
 Каталог: `$HSE_LMS_HOME`, иначе `$XDG_CONFIG_HOME/hse-lms`, иначе `~/.config/hse-lms`.
 `Lms(session_file=None)` или `hse-lms --no-session-file` держат сессию только в памяти.
@@ -48,6 +49,9 @@ Lms(cookie="MoodleSession=...")  # или просто значение
 | `HSE_LMS_ALLOW_SUBMIT=1` | включить MCP-инструмент `submit_assignment` |
 | `HSE_LMS_ALLOW_SOP_SUBMIT=1` | включить MCP-инструмент `sop_submit` (отправка анкеты СОП) |
 | `HSE_LMS_MCP_TOKEN` | bearer-токен для HTTP-режима |
+| `HSE_LMS_ELECTIVES_TOKEN` | кука `token` с courseselect.hse.ru, вместо `electives.json` |
+| `HSE_LMS_ELECTIVES_HOST` | `courseselect.hse.ru` (по умолчанию) или `smartway.hse.ru` |
+| `HSE_LMS_ELECTIVES_OP` | операция выбора по умолчанию, если их несколько |
 | `HSE_LMS_MCP_TRANSPORT`, `HSE_LMS_MCP_HOST`, `HSE_LMS_MCP_PORT` | то же, что `--transport http`, `--host`, `--port` |
 | `PYTHON_KEYRING_BACKEND` | выбрать backend связки ключей, например `keyring.backends.null.Keyring` в контейнере |
 

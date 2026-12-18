@@ -24,7 +24,7 @@ make test             # full suite with 90% coverage threshold
 
 Tests never reach the real sites: `tests/unit/fake_lms.py` serves edu.hse.ru and saml.hse.ru through
 `httpx.MockTransport`; `fake_rt.py` (lms.hse.ru), `fake_pmo.py` (pmo.hse.ru) and `fake_lk.py` (lk.hse.ru)
-build on it. When a page layout changes, add a trimmed HTML snippet with made-up names and ids.
+build on it; `fake_electives.py` serves courseselect.hse.ru. When a page layout changes, add a trimmed HTML snippet with made-up names and ids.
 Never commit real pages, cookies, `sesskey` values, user ids or anything else that identifies a person.
 
 ## Code style

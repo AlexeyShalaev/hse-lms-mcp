@@ -33,7 +33,9 @@ forum posts, file downloads. It can submit files to an assignment when writes ar
 explicitly enabled. `Sop` covers the student evaluation of teaching (СОП) at
 `https://lms.hse.ru/rt` with the same SSO session, and `ServiceDesk` reads the user's requests on the HSE
 service desk `https://pmo.hse.ru` (Jira Service Management) read-only, and `Lk` reads the personal cabinet
-`https://lk.hse.ru` (timetable, programmes, scholarships, notifications, the unified list of requests) read-only. It ships as a Python SDK, a CLI and an MCP server (stdio or
+`https://lk.hse.ru` (timetable, programmes, scholarships, notifications, the unified list of requests) read-only.
+Separately, `Electives` reads the same user's course selection system (`https://courseselect.hse.ru`, alias
+`smartway.hse.ru`) read-only. It ships as a Python SDK, a CLI and an MCP server (stdio or
 streamable HTTP with a bearer token).
 
 **It does not** work with other Moodle sites, other universities or other people's
@@ -176,6 +178,35 @@ Never wrap `get-disease`, `get-profile` or the login history; `claims`/`tasks` a
 MCP tools: `lk_get_profile`, `lk_get_schedule`, `lk_list_grants`, `lk_list_notifications`, `lk_list_news`,
 `lk_list_claims`, `lk_list_tasks`, `lk_list_sections`, all read-only.
 
+### Course selection (`Electives`)
+
+`Electives(*, token=None, host=None, op_id=None, token_file=True, username=None, password=None,
+use_keyring=True, allow_password=True, min_interval=0.7, timeout=30.0, transport=None)`. The session is the
+site's `token` cookie (lives about an hour). Token order: a fresh login of this process, argument,
+`HSE_LMS_ELECTIVES_TOKEN`, `<config dir>/electives.json` (re-read on every call). When the token is missing or
+dead and the HSE password is stored (same sources as `Lms`), `call` logs in through ADFS (auth.hse.ru,
+implicit flow) once and retries; `login()` does it explicitly and writes `electives.json`. A rejected password
+is never retried in the process (`LoginError`); a second factor stops the login with `LoginError`.
+
+| Method | Arguments | Returns |
+|---|---|---|
+| `user` | | `ElectivesUser(id, student_id, fio, email)` |
+| `operations` | | `list[SelectionOp(id, name, campaign)]`, one per programme and year |
+| `campaign` | `op_id=None` | `CampaignInfo(stage, wave, campaign, ed_year, ...)` |
+| `courses` | `op_id=None` | `ElectiveCourses(courses: list[ElectiveCourse])`; `status` is the request status text, `None` = not requested |
+| `study_plan` | `op_id=None` | `StudyPlan(sections: list[PlanSection])`, a tree by `parent_id`; `kind` is `section` or `course` (with `course_id`, `modules`, `type`) |
+| `request_history` | `op_id=None` | `list[dict]` as returned, each with `kind` = `course` or `group` |
+| `schedule` | `proposal_id=None, op_id=None` | `list[CourseSchedule(groups: list[ScheduleGroup(id, name, type, quota, mine, status, classes)])]`; `mine` = the student's group |
+| `login` | `password_prompt=None` | `ElectivesUser`; logs in via ADFS and saves the token |
+
+`op_id` may be omitted when the student has exactly one operation; with several, a
+`ValueError` lists them. There are no write methods. Between selection waves the site
+serves a stub page and calls raise `ServiceUnavailableError`.
+
+MCP tools: `electives_whoami`, `electives_list_operations`, `electives_get_campaign`,
+`electives_list_courses`, `electives_get_study_plan`, `electives_get_request_history`,
+`electives_get_schedule`, all read-only.
+
 ## Rules that hold or break the code
 
 1. One account per `Lms` and per MCP server process. Do not build a shared service that
@@ -240,6 +271,7 @@ All inherit from `hse_lms.LmsError`.
 | `MethodNotAvailableError` | the AJAX method is not exposed to browser sessions | use another method or an HTML page |
 | `WriteNotAllowedError` | write called on a read-only client | create the client with `allow_write=True` |
 | `SubmissionError` | Moodle refused the upload or form, or verification failed | show the message to the user |
+| `ServiceUnavailableError` | courseselect.hse.ru served a web page instead of JSON (closed between waves) | tell the user; retry when the wave opens |
 
 `ValueError` is raised for bad arguments: unknown module type, a page with several
 files, no files to submit.
@@ -254,6 +286,7 @@ files, no files to submit.
 | [Service desk](guide/servicedesk.md) | requests on pmo.hse.ru: CLI, SDK, MCP tools |
 | [Personal cabinet](guide/lk.md) | timetable, scholarships, notifications, requests on lk.hse.ru |
 | [Teaching evaluation](guide/sop.md) | СОП on lms.hse.ru: login chain, CLI, SDK, MCP tools |
+| [Course selection](guide/electives.md) | reading courseselect.hse.ru: token, CLI, SDK, MCP tools |
 | [Advanced](guide/advanced.md) | running the MCP server on your own host, submissions, the login chain |
 | [API reference](reference/index.md) | an exact signature or docstring — HTML only |
 | [Changelog](changelog.md) | what changed between versions |

@@ -28,3 +28,7 @@ class WriteNotAllowedError(LmsError):
 
 class SubmissionError(LmsError):
     """Moodle refused the upload or the form, or the uploaded file did not come back intact."""
+
+
+class ServiceUnavailableError(LmsError):
+    """The site answered with a web page instead of JSON: closed between selection waves or under maintenance."""
