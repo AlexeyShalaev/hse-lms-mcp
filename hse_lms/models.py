@@ -415,6 +415,7 @@ class CatalogCourse(BaseModel):
     paid: bool = Field(default=False, description="The course costs money ('paid' or 'ispaid' in the API)")
     min_grade: float | None = Field(default=None, description="Minimum grade required to apply, 0 = none")
     max_count: int | None = Field(default=None, description="How many students it takes")
+    places: int | None = Field(default=None, description="Free places left (МагоЛего quotas), when known")
     audience: str | None = Field(default=None, description="'aud_scope', e.g. 'для всех'")
     status: str | None = Field(default=None, description="The student's request status, if any")
     url: str | None = Field(default=None, description="The course programme page")
@@ -423,11 +424,13 @@ class CatalogCourse(BaseModel):
 
 class ElectiveCatalog(BaseModel):
     op_id: str
-    tab_id: int
+    tab_id: int | None = Field(default=None, description="Catalog tab (3 = факультативы); None for МагоЛего")
+    slot_id: str | None = Field(default=None, description="МагоЛего: the plan slot the courses are offered for")
     stage: int | None = None
     wave: int | None = None
     credits_required: Any = None
     student_grade: Any = None
+    total: int | None = Field(default=None, description="Matching courses before a limit was applied")
     courses: list[CatalogCourse] = Field(default_factory=list)
 
 
@@ -448,6 +451,9 @@ class PlanSection(BaseModel):
     modules: list[int] = Field(default_factory=list, description="Courses: modules (1-4) the course runs in")
     lang: str | None = None
     url: str | None = Field(default=None, description="Courses: the course programme page")
+    pool: bool = Field(
+        default=False, description="A slot filled from the whole university's courses (МагоЛего): see `magolego`"
+    )
 
 
 class StudyPlan(BaseModel):

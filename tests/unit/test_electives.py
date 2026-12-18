@@ -13,6 +13,7 @@ import httpx
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
+import tests.unit.fake_electives as fe
 from hse_lms import Electives, LoginError, ServiceUnavailableError, SessionExpiredError, UnsafeRedirectError, cli
 from hse_lms.electives import _modules, parse_token
 from hse_lms.mcp_server import build_server
@@ -26,6 +27,7 @@ from tests.unit.fake_electives import (
     OP,
     OP2,
     PASSWORD,
+    SLOT,
     STUDENT,
     TOKEN,
     FakeCourseSelect,
@@ -404,10 +406,11 @@ def test__study_plan__tree_of_sections_and_courses() -> None:
     plan = make_electives(FakeCourseSelect()).study_plan()
 
     # Assert
-    assert [(s.id, s.parent_id, s.kind, s.name, s.level, s.credits) for s in plan.sections] == [
-        (1, None, "section", "Variable part", 1, 30.0),
-        (2, 1, "section", "Electives", 2, 12.0),
-        (3, 2, "course", "Data Engineering", 3, 6.0),
+    assert [(s.id, s.parent_id, s.kind, s.name, s.level, s.credits, s.pool) for s in plan.sections] == [
+        (1, None, "section", "Variable part", 1, 30.0, False),
+        (2, 1, "section", "Electives", 2, 12.0, False),
+        (3, 2, "course", "Data Engineering", 3, 6.0, False),
+        (4, 1, "course", "Pool courses", 2, 6.0, True),
     ]
     course = plan.sections[2]
     assert (course.course_id, course.type, course.modules, course.url) == (
@@ -450,6 +453,48 @@ def test__catalog__other_tab__param_sent() -> None:
     # Assert
     assert cat.courses == []
     assert fake.calls[-1].url.params["v_tab_id"] == "1"
+
+
+def test__magolego__slot_from_plan__places_from_quotas() -> None:
+    # Arrange
+    fake = FakeCourseSelect()
+
+    # Act
+    cat = make_electives(fake).magolego()
+
+    # Assert
+    assert (cat.slot_id, cat.tab_id, cat.total) == (SLOT, None, 2)
+    mvp, law = cat.courses
+    assert (mvp.name, mvp.modules, mvp.places, mvp.paid, mvp.audience, mvp.extra) == (
+        "Fast MVP",
+        [3],
+        78,
+        False,
+        "для всех кампусов НИУ ВШЭ",
+        {"q_own": 200},
+    )
+    assert (law.places, law.paid, law.modules) == (0, True, [4])
+    sent = {r.url.path: dict(r.url.params) for r in fake.calls}
+    assert sent["/hse/getcourses_other_plans"]["v_course_id"] == SLOT
+    assert sent["/hse/get_courses_other_plans_quotas"]["v_parent_id"] == SLOT
+
+
+def test__magolego__wrong_slot__readable_error() -> None:
+    with pytest.raises(Exception, match="Обратитесь к разработчику"):
+        make_electives(FakeCourseSelect()).magolego("other")
+
+
+def test__magolego__no_or_several_slots(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    plan = fe.MYPLAN["data"]["variable"]
+    monkeypatch.setitem(fe.MYPLAN["data"], "variable", [n for n in plan if n.get("id") != SLOT])
+
+    # Act / Assert
+    with pytest.raises(Exception, match="no МагоЛего slot"):
+        make_electives(FakeCourseSelect()).magolego()
+    monkeypatch.setitem(fe.MYPLAN["data"], "variable", [*plan, {**plan[-1], "id": "slot-2", "id_sp": 5}])
+    with pytest.raises(ValueError, match="several МагоЛего slots"):
+        make_electives(FakeCourseSelect()).magolego()
 
 
 @pytest.mark.parametrize(("raw", "expected"), [("{3,4}", [3, 4]), ("1-3", [1, 2, 3]), ([4, "2"], [2, 4]), (None, [])])
@@ -602,6 +647,11 @@ def run(capsys: pytest.CaptureFixture[str], *argv: str) -> str:
         (["catalog"], "tab 3, stage 1, wave 2; 2 of 2 courses"),
         (["catalog"], "Paid Course  (Пермь; PAID; min grade 7)"),
         (["catalog", "--module", "3"], "1 of 2 courses"),
+        (["magolego"], "3 cr  m3     free  78  Fast MVP"),
+        (["magolego", "--free"], "1 of 2 courses"),
+        (["magolego", "--search", "law"], "Law Seminar  (PAID)"),
+        (["magolego", "--limit", "1"], "... 1 more"),
+        (["--json", "magolego", "--module", "4"], '"name": "Law Seminar"'),
         (["--json", "courses"], '"credits_required": 12'),
         (["--json", "whoami"], STUDENT),
     ],
@@ -704,6 +754,7 @@ def test__mcp__electives_tools__all_read_only() -> None:
         "electives_list_courses",
         "electives_get_study_plan",
         "electives_list_catalog",
+        "electives_list_magolego",
         "electives_get_request_history",
         "electives_get_schedule",
     }
@@ -720,6 +771,7 @@ def test__mcp__electives_tools__all_read_only() -> None:
         ("electives_get_study_plan", {"op_id": OP}, "Variable part"),
         ("electives_get_request_history", {}, "Принята"),
         ("electives_list_catalog", {}, "Venture Capital"),
+        ("electives_list_magolego", {"only_free": True, "module": 3, "search": "mvp", "limit": 5}, '"total": 1'),
         ("electives_get_schedule", {"proposal_id": COURSE_A}, "Лекция"),
     ],
 )

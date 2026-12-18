@@ -445,6 +445,33 @@ def build_server(
 
     @server.tool(annotations=READ)
     @_explain
+    def electives_list_magolego(
+        search: Annotated[str | None, Field(description="Substring of the course or faculty name")] = None,
+        module: Annotated[int | None, Field(ge=1, le=4, description="Only courses that run in this module")] = None,
+        only_free: Annotated[bool, Field(description="Only courses with free places")] = False,
+        limit: Annotated[int, Field(ge=1, le=300, description="At most this many courses")] = 50,
+        slot_id: Annotated[
+            str | None, Field(description="Plan slot (pool=true node of the study plan); only when there are several")
+        ] = None,
+        op_id: Annotated[
+            str | None, Field(description="Selection operation id; only when the student has several")
+        ] = None,
+    ) -> ElectiveCatalog:
+        """МагоЛего: courses of other HSE master's programmes on offer for the plan's pool slot (about a thousand),
+        with credits, modules, campus, audience and free places. Filter with search/module/only_free; `total` is
+        the number of matches before the limit. Opens in wave 2. Applying is done by the user on the site."""
+        res = choice().magolego(slot_id, op_id)
+        rows = [
+            c
+            for c in res.courses
+            if (module is None or module in c.modules)
+            and (not only_free or (c.places or 0) > 0)
+            and (not search or search.lower() in f"{c.name} {c.faculty}".lower())
+        ]
+        return res.model_copy(update={"courses": rows[:limit], "total": len(rows)})
+
+    @server.tool(annotations=READ)
+    @_explain
     def electives_get_request_history(
         op_id: Annotated[
             str | None, Field(description="Selection operation id; only when the student has several")

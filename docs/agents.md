@@ -196,6 +196,7 @@ is never retried in the process (`LoginError`); a second factor stops the login 
 | `courses` | `op_id=None` | `ElectiveCourses(courses: list[ElectiveCourse])`; `status` is the request status text, `None` = not requested |
 | `study_plan` | `op_id=None` | `StudyPlan(sections: list[PlanSection])`, a tree by `parent_id`; `kind` is `section` or `course` (with `course_id`, `modules`, `type`) |
 | `catalog` | `tab_id=3, op_id=None` | `ElectiveCatalog(courses: list[CatalogCourse])` from `disciplines2`; tab 3 = факультативы; `modules`, `paid`, `min_grade`, `campus` |
+| `magolego` | `slot_id=None, op_id=None` | `ElectiveCatalog` from `getcourses_other_plans?v_course_id=<slot>` + quotas (`places`); the slot is the plan node with `pool=True`; wave 2 only |
 | `request_history` | `op_id=None` | `list[dict]` as returned, each with `kind` = `course` or `group` |
 | `schedule` | `proposal_id=None, op_id=None` | `list[CourseSchedule(groups: list[ScheduleGroup(id, name, type, quota, mine, status, classes)])]`; `mine` = the student's group |
 | `login` | `password_prompt=None` | `ElectivesUser`; logs in via ADFS and saves the token |
@@ -205,7 +206,8 @@ is never retried in the process (`LoginError`); a second factor stops the login 
 serves a stub page and calls raise `ServiceUnavailableError`.
 
 MCP tools: `electives_whoami`, `electives_list_operations`, `electives_get_campaign`,
-`electives_list_courses`, `electives_get_study_plan`, `electives_list_catalog`, `electives_get_request_history`,
+`electives_list_courses`, `electives_get_study_plan`, `electives_list_catalog`, `electives_list_magolego`,
+`electives_get_request_history`,
 `electives_get_schedule`, all read-only.
 
 ## Rules that hold or break the code
