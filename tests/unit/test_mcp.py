@@ -177,6 +177,8 @@ def test__tools__read_tools__annotated_read_only() -> None:
         ("get_module", {"cmid": 102, "type": "assign"}, "Upload a PDF."),
         ("get_grades", {"course_id": 10}, "9,00"),
         ("get_forum", {"cmid": 101}, "First news"),
+        ("list_quiz_attempts", {"cmid": 107}, "Not permitted"),
+        ("get_quiz_review", {"cmid": 107}, "Pick the enabled transitions."),
     ],
 )
 def test__tools__read_calls__return_lms_data(name: str, args: dict[str, Any], needle: str) -> None:

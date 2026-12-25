@@ -84,10 +84,61 @@ GRADES = """<table class="user-grade"><tr><th class="level2 column-itemname">
 <div class="rowtitle"><a href="/mod/assign/view.php?id=102">Homework 1</a></div>
 </th><td class="column-grade">9,00</td><td class="column-range">0-10</td></tr></table>"""
 FORUM = """<a href="https://edu.hse.ru/mod/forum/discuss.php?d=1">First news</a>
-<a href="https://edu.hse.ru/mod/forum/discuss.php?d=1">1 reply</a><a href="https://edu.hse.ru/mod/forum/discuss.php?d=2">Second</a>"""
+<a href="https://edu.hse.ru/mod/forum/discuss.php?d=1">1 reply</a>
+<a href="https://edu.hse.ru/mod/forum/discuss.php?d=2">Second</a>"""
 DISCUSSION = """<article class="forum-post-container"><header><a href="/user/view.php?id=1">Teacher</a>
 <time datetime="2026-11-25T12:30:54+03:00">25 Nov</time></header>
-<div class="post-content-container"><p>See <a href="https://edu.hse.ru/pluginfile.php/9/mod_forum/attachment/1/plan.pdf">plan</a></p></div></article>"""
+<div class="post-content-container">
+<p>See <a href="https://edu.hse.ru/pluginfile.php/9/mod_forum/attachment/1/plan.pdf">plan</a></p></div></article>"""
+
+QUIZ_VIEW = """<div role="main"><h1>Quiz</h1><div class="quizinfo">Attempts allowed: 3</div><ul>
+<li><div class="card"><h4 class="card-title">Attempt 3</h4><table class="quizreviewsummary">
+<tr><th>Status</th><td>Finished</td></tr></table><div><span class="noreviewmessage">Not permitted</span></div></div>
+</li>
+<li><div class="card"><h4 class="card-title">Attempt 2</h4><table class="quizreviewsummary">
+<tr><th>Status</th><td>Finished</td></tr><tr><th>Grade</th><td><b>7.50</b> out of 10.00 (<b>75</b>%)</td></tr></table>
+<a href="https://edu.hse.ru/mod/quiz/review.php?attempt=902&amp;cmid=107">Review</a></div></li>
+<li><div class="card"><h4 class="card-title">Attempt 1</h4><table class="quizreviewsummary">
+<tr><th>Status</th><td>Finished</td></tr></table>
+<a href="https://edu.hse.ru/mod/quiz/review.php?attempt=901&amp;cmid=107">Review</a></div></li></ul></div>"""
+_IMG = "https://edu.hse.ru/pluginfile.php/9/question"
+QUIZ_REVIEW = f"""<h1>Quiz</h1><div role="main"><table class="quizreviewsummary">
+<tr><th>Marks</th><td>3.00/4.00</td></tr></table><div class="overallfeedback">Good work</div>
+<div class="que multichoice deferredfeedback partiallycorrect" id="question-1-1"><div class="info">
+<h3 class="no">Question <span class="qno">1</span></h3><div class="grade">Mark 0.50 out of 1.00</div>
+<div class="questionflag"><input type="checkbox" name="q1:1_:flagged" value="1"></div></div>
+<div class="content"><div class="formulation"><h4 class="accesshide">Question text</h4>
+<div class="qtext"><p>Pick the enabled transitions.</p><img src="{_IMG}/net.png"></div><div class="answer">
+<div class="r0 correct"><input type="checkbox" checked="checked" aria-labelledby="l0"><div id="l0"><p>t1</p></div></div>
+<div class="r1 incorrect"><input type="checkbox" checked="checked" aria-labelledby="l1"><div id="l1"><p>t2</p></div>
+</div>
+<div class="r0"><input type="checkbox" aria-labelledby="l2"><div id="l2"><img src="{_IMG}/t3.png"></div></div></div>
+</div>
+<div class="outcome"><div class="feedback"><div class="specificfeedback">Partially correct.</div>
+<div class="rightanswer">The correct answers are: t1, t3</div></div></div></div></div>
+<div class="que truefalse deferredfeedback correct"><div class="info"><span class="qno">2</span></div>
+<div class="formulation"><div class="qtext">Is it sound?</div><div class="answer">
+<div class="r0 correct"><input type="radio" id="a1" value="1" checked><label for="a1">True</label></div>
+<div class="r1"><input type="radio" id="a0" value="0"><label for="a0">False</label></div>
+<div class="clear"><input type="radio" id="a-1" value="-1"><label for="a-1">Clear my choice</label></div></div></div>
+</div>
+<div class="que essay manualgraded complete"><div class="info"><span class="qno">3</span></div>
+<div class="formulation"><div class="qtext">Explain.</div><div class="ablock"><div class="answer">
+<div class="qtype_essay_response readonly"><p>Because of the invariant.</p></div></div>
+<div class="attachments"><a href="{_IMG}/response_attachments/1/proof.pdf">proof.pdf</a></div></div></div>
+<div class="comment"><h4 class="accesshide">Comments</h4>Comment: <p>Well done</p></div></div>
+<div class="que essay manualgraded notanswered"><div class="info"><span class="qno">4</span></div>
+<div class="formulation"><div class="qtext">Draw.</div><div class="answer"><div class="qtype_essay_response"></div>
+</div></div>
+<div class="comment"><h4 class="accesshide">Comments</h4>Comment: </div></div>
+<div class="que match deferredfeedback correct"><div class="info"><span class="qno">5</span></div>
+<div class="formulation"><div class="qtext">Match.</div><table class="answer"><tr><td class="text">P</td>
+<td class="control correct"><select><option value="0">Choose...</option><option value="2" selected>place</option>
+</select>
+</td></tr></table></div></div>
+<div class="que multianswer deferredfeedback incorrect"><div class="info"><span class="qno">6</span></div>
+<div class="formulation"><p>2 + 2 = <input type="text" value="5" class="form-control incorrect">, 3 + 3 =
+<select><option value="" selected>&nbsp;</option><option value="1">6</option></select></p></div></div></div>"""
 
 
 @dataclass
@@ -107,6 +158,8 @@ class FakeLms:
     upload_reply: dict[str, Any] | None = None
     save_status: int = 303
     corrupt_on_download: bool = False
+    quiz_page: str = QUIZ_VIEW
+    review_redirect: str | None = None
     password_posts: int = 0
     ajax_calls: int = 0
     log: list[tuple[str, str, str]] = field(default_factory=list)
@@ -243,7 +296,12 @@ class FakeLms:
         return html('<div role="main"><h1>Syllabus</h1><div class="box generalbox"><p>Ten weeks.</p></div></div>')
 
     def quiz(self, req: httpx.Request) -> httpx.Response:
-        return html('<div role="main"><h1>Quiz</h1><div class="quizinfo">Attempts allowed: 1</div></div>')
+        return html(self.quiz_page)
+
+    def quiz_review(self, req: httpx.Request) -> httpx.Response:
+        if self.review_redirect:
+            return redirect(self.review_redirect)
+        return html(QUIZ_REVIEW)
 
     def folder(self, req: httpx.Request) -> httpx.Response:
         return html(
@@ -279,6 +337,7 @@ ROUTES: dict[tuple[str, str], Callable[[FakeLms, httpx.Request], httpx.Response]
     ("edu.hse.ru", "/mod/url/view.php"): FakeLms.url_module,
     ("edu.hse.ru", "/mod/page/view.php"): FakeLms.page,
     ("edu.hse.ru", "/mod/quiz/view.php"): FakeLms.quiz,
+    ("edu.hse.ru", "/mod/quiz/review.php"): FakeLms.quiz_review,
     ("edu.hse.ru", "/mod/folder/view.php"): FakeLms.folder,
     ("edu.hse.ru", "/mod/forum/view.php"): FakeLms.forum,
     ("edu.hse.ru", "/mod/forum/discuss.php"): FakeLms.discuss,

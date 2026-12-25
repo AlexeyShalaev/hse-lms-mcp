@@ -108,6 +108,8 @@ timezone="Europe/Moscow", transport=None)`
 | `module` | `cmid: int, type: str \| None = None` | `ModuleDetail` (`title`, `dates`, `description`, `files`, `submission`, `text`, `target_url`, `quiz_info`) |
 | `assignment` | `cmid: int` | `ModuleDetail` with `submission: SubmissionStatus` |
 | `grades` | `course_id: int` | `list[GradeItem]` (`name`, `type`, `cmid`, `grade`, `range`, `percentage`, `feedback`) |
+| `quiz_attempts` | `cmid: int` | `list[QuizAttempt]` (`number`, `attempt_id`, `can_review`, `summary`, `note`), latest first |
+| `quiz_review` | `cmid: int, attempt_id: int \| None = None` | `QuizReview` of a finished attempt: `questions: list[QuizQuestion]` (`text`, `options`, `blanks`, `response`, `mark`, `right_answer`, ...) |
 | `forum` | `cmid: int, limit=10, posts_per_discussion=20` | `list[Discussion]` with `posts: list[Post]` |
 | `read_file` | `target: str \| int` (pluginfile URL or resource cmid) | `tuple[str, bytes]` (name, content) |
 | `download` | `target: str \| int, dest_dir: Path \| str = "."` | `Path` of the saved file |
@@ -122,7 +124,7 @@ table as shown, language varies), `files: list[FileRef]`, `feedback`, `can_edit`
 `needs_final_submit`.
 
 MCP tools (server `hse-lms-mcp`): `whoami`, `list_courses`, `get_course`,
-`get_deadlines`, `get_module`, `get_grades`, `get_forum`, `download_file` and, only with
+`get_deadlines`, `get_module`, `get_grades`, `list_quiz_attempts`, `get_quiz_review`, `get_forum`, `download_file` and, only with
 `submit_assignment(cmid, file_paths?, files?, replace?)` where `files` items are `{name, content_base64}`.
 
 Every MCP tool is on by default. `HSE_LMS_DISABLED_TOOLS` / `--disable-tools` (comma-separated names or

@@ -42,6 +42,10 @@ def run(capsys: pytest.CaptureFixture[str], *argv: str) -> str:
         (["grades", "10"], "Homework 1"),
         (["module", "102", "--type", "assign"], '"title": "Homework 1"'),
         (["forum", "101"], "First news"),
+        (["quiz", "107"], "#2  902  Finished | 7.50 out of 10.00 (75%)"),
+        (["--json", "quiz", "107"], '"attempt_id": 902'),
+        (["quiz", "107", "--review"], "Pick the enabled transitions."),
+        (["quiz", "107", "--attempt", "901"], '"attempt_id": 901'),
     ],
 )
 def test__cli__read_commands__print_results(
