@@ -110,6 +110,17 @@ def _cmd_grades(lms: Lms, a: argparse.Namespace) -> str:
     return _dump(res) if a.json else "\n".join(f"{g.grade or '-':>8} / {g.range or '':<8} {g.name}" for g in res)
 
 
+def _cmd_quiz(lms: Lms, a: argparse.Namespace) -> str:
+    if a.review or a.attempt is not None:
+        return _dump(lms.quiz_review(a.cmid, a.attempt))
+    res = lms.quiz_attempts(a.cmid)
+    if a.json:
+        return _dump(res)
+    return "\n".join(
+        f"#{t.number or '?'}  {t.attempt_id or (t.note or 'no review')}  {' | '.join(t.summary.values())}" for t in res
+    )
+
+
 def _cmd_forum(lms: Lms, a: argparse.Namespace) -> str:
     return _dump(lms.forum(a.cmid, limit=a.limit))
 
@@ -482,6 +493,7 @@ _COMMANDS: dict[str, Callable[[Lms, argparse.Namespace], str]] = {
     "deadlines": _cmd_deadlines,
     "module": _cmd_module,
     "grades": _cmd_grades,
+    "quiz": _cmd_quiz,
     "forum": _cmd_forum,
     "download": _cmd_download,
     "submit": _cmd_submit,
@@ -1016,6 +1028,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--type", help="assign|quiz|page|url|folder|resource|forum")
     p = sub.add_parser("grades", help="your grade report for a course")
     p.add_argument("course_id", type=int)
+    p = sub.add_parser("quiz", help="your attempts at a quiz; --review shows a finished one with answers")
+    p.add_argument("cmid", type=int)
+    p.add_argument("--review", action="store_true", help="questions and answers of the latest reviewable attempt")
+    p.add_argument("--attempt", type=int, help="review this attempt id")
     p = sub.add_parser("forum", help="latest discussions of a forum")
     p.add_argument("cmid", type=int)
     p.add_argument("--limit", type=int, default=5)

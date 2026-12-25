@@ -105,6 +105,61 @@ class GradeItem(BaseModel):
     contribution: str | None = None
 
 
+class QuizAttempt(BaseModel):
+    """One attempt from the quiz page."""
+
+    number: int | None = Field(default=None, description="1 for the first attempt")
+    attempt_id: int | None = Field(default=None, description="Set only when the attempt is open for review")
+    can_review: bool = False
+    summary: dict[str, str] = Field(
+        default_factory=dict, description="Status, start, end, marks, grade: as shown in the LMS, language varies"
+    )
+    note: str | None = Field(default=None, description="What the LMS says when the review is closed")
+
+
+class QuizOption(BaseModel):
+    text: str
+    selected: bool = False
+    correct: bool | None = Field(
+        default=None, description="As marked by the LMS, usually only on chosen options; None when not marked"
+    )
+
+
+class QuizBlank(BaseModel):
+    """A typed answer or a drop-down: short answer, numerical, matching, fill in the gaps."""
+
+    label: str = Field(default="", description="The item to match, or [n] as placed in the question text")
+    value: str = Field(default="", description="What the user answered, empty if nothing")
+    correct: bool | None = None
+
+
+class QuizQuestion(BaseModel):
+    number: str = Field(default="", description="As shown; empty for a description without a question")
+    type: str = Field(default="", description="Moodle question type: multichoice, truefalse, essay, match, ...")
+    state: str = Field(default="", description="correct | partiallycorrect | incorrect | notanswered | complete | ...")
+    mark: str | None = Field(default=None, description="Mark as shown in the LMS")
+    text: str = ""
+    images: list[FileRef] = Field(default_factory=list, description="Pictures of the question and its options")
+    options: list[QuizOption] = Field(default_factory=list)
+    blanks: list[QuizBlank] = Field(default_factory=list)
+    response: str | None = Field(default=None, description="The user's essay text")
+    files: list[FileRef] = Field(default_factory=list, description="Files the user attached to an essay")
+    feedback: str | None = None
+    right_answer: str | None = Field(default=None, description="Only if the teacher shows it")
+    comment: str | None = Field(default=None, description="The teacher's comment")
+
+
+class QuizReview(BaseModel):
+    """A finished attempt: questions, the user's answers and what the teacher chose to show about them."""
+
+    cmid: int
+    attempt_id: int
+    title: str = ""
+    summary: dict[str, str] = Field(default_factory=dict)
+    feedback: str | None = Field(default=None, description="Overall feedback of the quiz")
+    questions: list[QuizQuestion] = Field(default_factory=list)
+
+
 class Post(BaseModel):
     author: str | None = None
     time: str | None = None

@@ -51,6 +51,8 @@ from .models import (
     GradeItem,
     Module,
     ModuleDetail,
+    QuizAttempt,
+    QuizReview,
     Section,
     SessionInfo,
     SubmissionStatus,
@@ -624,6 +626,53 @@ class Lms:
     def grades(self, course_id: int) -> list[GradeItem]:
         """Your grade report for a course (``/grade/report/user``)."""
         return parsing.grades(self.get(f"/grade/report/user/index.php?id={int(course_id)}").text)
+
+    @_session
+    def quiz_attempts(self, cmid: int) -> list[QuizAttempt]:
+        """Your attempts at a quiz with their marks, latest first. Does not start or open an attempt."""
+        return parsing.quiz_attempts(self.get(f"/mod/quiz/view.php?id={int(cmid)}").text)
+
+    @_session
+    def quiz_review(self, cmid: int, attempt_id: int | None = None) -> QuizReview:
+        """A finished attempt: questions, your answers, marks, feedback and right answers if the teacher shows them.
+
+        Only attempts that the quiz page itself offers for review are opened, so an attempt in progress is never
+        touched. Pictures in ``images`` can be saved with `download`.
+
+        Args:
+            cmid: the quiz's course module id.
+            attempt_id: from `quiz_attempts`; the latest reviewable attempt by default.
+
+        Raises:
+            LmsError: there is no such attempt, or its review is closed.
+        """
+        cmid = int(cmid)
+        attempts = self.quiz_attempts(cmid)
+        open_ids = [a.attempt_id for a in attempts if a.attempt_id is not None]
+        if not open_ids:
+            notes = "; ".join(dict.fromkeys(a.note for a in attempts if a.note))
+            why = f"the review is closed ({notes})" if notes else "there are no finished attempts to review"
+            raise LmsError(f"quiz {cmid}: {why}")
+        chosen = open_ids[0] if attempt_id is None else int(attempt_id)
+        if chosen not in open_ids:
+            raise LmsError(f"quiz {cmid}: attempt {chosen} is not open for review, available: {open_ids}")
+        # No redirects here: Moodle sends an unfinished attempt to the page where it is taken.
+        r = self._request("GET", f"{BASE_URL}/mod/quiz/review.php?attempt={chosen}&cmid={cmid}&showall=1")
+        if r.status_code in _REDIRECT and _is_login_path(
+            urlparse(urljoin(BASE_URL, str(r.headers.get("location", "")))).path
+        ):
+            raise SessionExpiredError("LMS redirected to the login page")
+        if r.status_code != 200:
+            raise LmsError(f"quiz {cmid}: the LMS did not show the review of attempt {chosen} (HTTP {r.status_code})")
+        summary, feedback, questions = parsing.quiz_review(r.text, BASE_URL)
+        return QuizReview(
+            cmid=cmid,
+            attempt_id=chosen,
+            title=parsing.common(r.text, BASE_URL).title,
+            summary=summary,
+            feedback=feedback,
+            questions=questions,
+        )
 
     @_session
     def forum(self, cmid: int, limit: int = 10, posts_per_discussion: int = 20) -> list[Discussion]:

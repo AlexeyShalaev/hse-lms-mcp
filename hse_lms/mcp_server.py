@@ -73,6 +73,8 @@ from .models import (
     LkUnit,
     LkWrite,
     ModuleDetail,
+    QuizAttempt,
+    QuizReview,
     RuzLesson,
     RuzProgram,
     RuzProgramTimetable,
@@ -105,6 +107,7 @@ INSTRUCTIONS = """\
 Tools for the user's own account in HSE systems; most are SmartLMS (edu.hse.ru, Moodle).
 Typical flow: list_courses, then get_course(course_id), then get_module(cmid, type) for one activity.
 get_deadlines covers all courses at once; dates are in Europe/Moscow unless configured otherwise.
+For a finished quiz: list_quiz_attempts(cmid), then get_quiz_review(cmid) to go through questions and mistakes.
 cmid (course module id) comes from get_course or get_deadlines; it is the id= in /mod/<type>/view.php?id=.
 Tools that change something (submit_assignment, sop_submit, the electives_*, servicedesk_* and lk_* writes) act
 on the user's real record: confirm with the user right before each call, naming what will be sent. The server
@@ -379,6 +382,24 @@ def build_server(
     def get_grades(course_id: int) -> list[GradeItem]:
         """The user's grade report for a course."""
         return client().grades(course_id)
+
+    @tool(annotations=READ)
+    @_explain
+    def list_quiz_attempts(cmid: int) -> list[QuizAttempt]:
+        """The user's attempts at a quiz: status, times, marks and whether the review is open. Starts nothing."""
+        return client().quiz_attempts(cmid)
+
+    @tool(annotations=READ)
+    @_explain
+    def get_quiz_review(
+        cmid: int,
+        attempt_id: Annotated[
+            int | None, Field(description="From list_quiz_attempts; the latest reviewable attempt by default")
+        ] = None,
+    ) -> QuizReview:
+        """A finished quiz attempt: questions, the user's answers, marks, feedback and, if the teacher shows them,
+        right answers. Pictures are in images: save them with download_file. Attempts in progress are not opened."""
+        return client().quiz_review(cmid, attempt_id)
 
     @tool(annotations=READ)
     @_explain

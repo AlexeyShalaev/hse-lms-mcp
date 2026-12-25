@@ -11,7 +11,17 @@ from urllib.parse import parse_qs, unquote, urljoin, urlparse
 from bs4 import BeautifulSoup, Tag
 from bs4.element import NavigableString
 
-from .models import Discussion, FileRef, GradeItem, Post, SubmissionStatus
+from .models import (
+    Discussion,
+    FileRef,
+    GradeItem,
+    Post,
+    QuizAttempt,
+    QuizBlank,
+    QuizOption,
+    QuizQuestion,
+    SubmissionStatus,
+)
 
 _BLOCK = frozenset(
     {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "table", "section", "article"}
@@ -177,6 +187,140 @@ def quiz_info(html: str) -> str | None:
     s = soup(html)
     parts = [text(s.select_one(sel)) for sel in (".quizinfo", ".quizattemptsummary", "#feedback")]
     return "\n".join(p for p in parts if p) or None
+
+
+def _quiz_summary(table: Tag | None) -> dict[str, str]:
+    rows = {}
+    for tr in table.select("tr") if table is not None else []:
+        th, td = tr.find("th"), tr.find("td")
+        if isinstance(th, Tag) and isinstance(td, Tag):
+            rows[_line(th)] = _line(td)
+    return rows
+
+
+def _line(el: Tag | None) -> str:
+    """Inline text on one line, without the spaces that `text` puts around <b>."""
+    return re.sub(r"\s+", " ", el.get_text()).strip() if el is not None else ""
+
+
+def quiz_attempts(html: str) -> list[QuizAttempt]:
+    """Attempts listed on the quiz page, in its order (latest first)."""
+    out = []
+    for table in soup(html).select("table.quizreviewsummary"):
+        card = table.find_parent(class_="card") or table.parent
+        if card is None:
+            continue
+        number = re.search(r"\d+", text(card.select_one(".card-title")))
+        link = card.select_one('a[href*="/mod/quiz/review.php"]')
+        attempt = (parse_qs(urlparse(attr(link, "href")).query).get("attempt") or [""])[0] if link is not None else ""
+        out.append(
+            QuizAttempt(
+                number=int(number.group()) if number else None,
+                attempt_id=int(attempt) if attempt.isdigit() else None,
+                can_review=attempt.isdigit(),
+                summary=_quiz_summary(table),
+                note=text(card.select_one(".noreviewmessage")) or None,
+            )
+        )
+    return out
+
+
+def _marked(el: Tag | None) -> bool | None:
+    """The verdict Moodle puts into the classes of an answer."""
+    found = set(classes(el)) if el is not None else set()
+    if "correct" in found:
+        return True
+    return False if found & {"incorrect", "partiallycorrect"} else None
+
+
+def _quiz_options(body: Tag) -> list[QuizOption]:
+    out = []
+    for box in body.select('input[type="radio"], input[type="checkbox"]'):
+        if attr(box, "value") == "-1":  # the hidden "clear my choice" button
+            continue
+        label = body.find(id=attr(box, "aria-labelledby")) if box.get("aria-labelledby") else None
+        label = label or body.find("label", attrs={"for": attr(box, "id")})
+        shown = html_to_text(label) if isinstance(label, Tag) else ""
+        if not shown and isinstance(label, Tag):
+            shown = " ".join(f"[{f.name}]" for f in _images(label, ""))
+        out.append(QuizOption(text=shown, selected=box.has_attr("checked"), correct=_marked(box.parent)))
+    return out
+
+
+def _quiz_blanks(body: Tag) -> list[QuizBlank]:
+    """Read text fields and drop-downs, leaving ``[n]`` in their place in the text."""
+    out: list[QuizBlank] = []
+    for control in body.select('input[type="text"], select'):
+        if control.name == "select":
+            chosen = control.select_one("option[selected]")
+            value = _line(chosen) if chosen is not None and attr(chosen, "value") not in ("", "0") else ""
+        else:
+            value = attr(control, "value")
+        row = control.find_parent("tr")
+        item = row.select_one("td.text") if row is not None else None
+        mark = f"[{len(out) + 1}]"
+        verdict = _marked(control)
+        out.append(
+            QuizBlank(
+                label=html_to_text(item) if item is not None else mark,
+                value=value,
+                correct=verdict if verdict is not None else _marked(control.parent),
+            )
+        )
+        control.replace_with(mark)
+    return out
+
+
+def _images(root: Tag, base: str) -> list[FileRef]:
+    urls = dict.fromkeys(urljoin(base, attr(i, "src")) for i in root.select('img[src*="pluginfile.php"]'))
+    return [FileRef(name=file_name(u), url=u) for u in urls]
+
+
+def _quiz_question(que: Tag, base: str) -> QuizQuestion:
+    kinds = classes(que)  # que <type> <behaviour> <state>
+    body = que.select_one(".formulation") or que
+    essay = body.select_one(".qtype_essay_response")
+    options, images = _quiz_options(body), _images(body, base)
+    blanks = _quiz_blanks(body)
+    question = body.select_one(".qtext")
+    if question is None:  # fill-in-the-gaps questions have no .qtext: the whole body is the text
+        for junk in body.select(".answer, .ablock"):
+            junk.decompose()
+        question = body
+    comment = que.select_one(".comment")
+    return QuizQuestion(
+        number=text(que.select_one(".info .qno")),
+        type=kinds[1] if len(kinds) > 1 else "",
+        state=kinds[3] if len(kinds) > 3 else "",
+        mark=text(que.select_one(".info .grade")) or None,
+        text=html_to_text(question),
+        images=images,
+        options=options,
+        blanks=blanks,
+        response=html_to_text(essay) or None,
+        files=file_refs(body.select_one(".attachments"), base),
+        feedback="\n".join(t for t in (html_to_text(f) for f in que.select(".specificfeedback, .generalfeedback")) if t)
+        or None,
+        right_answer=html_to_text(que.select_one(".rightanswer")) or None,
+        comment=_comment(comment),
+    )
+
+
+def _comment(el: Tag | None) -> str | None:
+    """A manual mark leaves the bare heading ("Comment:") when the teacher wrote nothing."""
+    shown = html_to_text(el)
+    return None if not shown or re.fullmatch(r"[^\W\d]+:", shown) else shown
+
+
+def quiz_review(html: str, base: str) -> tuple[dict[str, str], str | None, list[QuizQuestion]]:
+    """Summary table, overall feedback and questions of a review page."""
+    s = soup(html)
+    feedback = html_to_text(s.select_one(".overallfeedback, #feedback")) or None
+    return (
+        _quiz_summary(s.select_one("table.quizreviewsummary")),
+        feedback,
+        [_quiz_question(q, base) for q in s.select("div.que")],
+    )
 
 
 def page_body(html: str) -> str:

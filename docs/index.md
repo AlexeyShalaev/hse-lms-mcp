@@ -24,6 +24,7 @@ courseselect.hse.ru, www.hse.ru (открытый каталог ВКР) и ед
 | Задание: описание, сроки, статус сдачи, отзыв | `module(cmid, "assign")` | `module <cmid> --type assign` | `get_module` |
 | Страница, ссылка, тест, папка, файл | `module(cmid, type)` | `module` | `get_module` |
 | Оценки по курсу | `grades(id)` | `grades <id>` | `get_grades` |
+| Тест: попытки, разбор завершённой (вопросы, ответы, баллы) | `quiz_attempts(cmid)`, `quiz_review(cmid)` | `quiz <cmid> [--review]` | `list_quiz_attempts`, `get_quiz_review` |
 | Форум (объявления) | `forum(cmid)` | `forum <cmid>` | `get_forum` |
 | Скачать файл | `download(url_or_cmid)` | `download` | `download_file` |
 | Сдать задание (выключено по умолчанию) | `submit_assignment(cmid, files)` | `submit` | `submit_assignment` |

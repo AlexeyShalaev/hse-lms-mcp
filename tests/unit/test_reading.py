@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from hse_lms import LmsError, MethodNotAvailableError, UnsafeRedirectError
-from tests.unit.fake_lms import PDF, FakeLms, make_lms
+from tests.unit.fake_lms import PDF, QUIZ_VIEW, FakeLms, make_lms
 
 pytestmark = pytest.mark.unit
 
@@ -91,7 +91,7 @@ def test__module__unknown_type__raises_value_error() -> None:
     [
         (104, "resource", "title", "slides.pdf"),
         (7, "url", "target_url", "https://example.org/sheet"),
-        (8, "quiz", "quiz_info", "Attempts allowed: 1"),
+        (8, "quiz", "quiz_info", "Attempts allowed: 3"),
     ],
 )
 def test__module__by_type__returns_what_matters_for_it(cmid: int, kind: str, field: str, expected: str) -> None:
@@ -120,6 +120,96 @@ def test__grades__report__parsed() -> None:
 
     # Assert
     assert (item.name, item.type, item.cmid, item.grade) == ("Homework 1", "Assignment", 102, "9,00")
+
+
+def test__quiz_attempts__cards__latest_first_with_review_state() -> None:
+    # Act
+    attempts = make_lms(FakeLms()).quiz_attempts(107)
+
+    # Assert
+    assert [(a.number, a.attempt_id, a.can_review, a.note) for a in attempts] == [
+        (3, None, False, "Not permitted"),
+        (2, 902, True, None),
+        (1, 901, True, None),
+    ]
+    assert attempts[1].summary == {"Status": "Finished", "Grade": "7.50 out of 10.00 (75%)"}
+
+
+def test__quiz_review__default__latest_reviewable_attempt_with_answers() -> None:
+    # Act
+    review = make_lms(FakeLms()).quiz_review(107)
+
+    # Assert
+    assert (review.attempt_id, review.title, review.feedback) == (902, "Quiz", "Good work")
+    assert review.summary == {"Marks": "3.00/4.00"}
+    assert [(q.number, q.type, q.state) for q in review.questions] == [
+        ("1", "multichoice", "partiallycorrect"),
+        ("2", "truefalse", "correct"),
+        ("3", "essay", "complete"),
+        ("4", "essay", "notanswered"),
+        ("5", "match", "correct"),
+        ("6", "multianswer", "incorrect"),
+    ]
+    choice, truefalse, essay, empty, match, gaps = review.questions
+    assert choice.text == "Pick the enabled transitions."
+    assert choice.mark == "Mark 0.50 out of 1.00"
+    assert [(o.text, o.selected, o.correct) for o in choice.options] == [
+        ("t1", True, True),
+        ("t2", True, False),
+        ("[t3.png]", False, None),
+    ]
+    assert [i.name for i in choice.images] == ["net.png", "t3.png"]
+    assert choice.feedback == "Partially correct."
+    assert choice.right_answer == "The correct answers are: t1, t3"
+    assert [(o.text, o.selected) for o in truefalse.options] == [("True", True), ("False", False)]
+    assert (essay.response, [f.name for f in essay.files]) == ("Because of the invariant.", ["proof.pdf"])
+    assert essay.comment is not None
+    assert "Well done" in essay.comment
+    assert (empty.response, empty.comment) == (None, None)
+    assert [(b.label, b.value, b.correct) for b in match.blanks] == [("P", "place", True)]
+    assert gaps.text == "2 + 2 = [1], 3 + 3 = [2]"
+    assert [(b.label, b.value, b.correct) for b in gaps.blanks] == [("[1]", "5", False), ("[2]", "", None)]
+
+
+def test__quiz_review__attempt_id__that_attempt() -> None:
+    assert make_lms(FakeLms()).quiz_review(107, 901).attempt_id == 901
+
+
+@pytest.mark.parametrize(
+    ("page", "attempt_id", "message"),
+    [
+        (QUIZ_VIEW, 555, "attempt 555 is not open for review"),
+        (QUIZ_VIEW.replace("review.php", "x.php"), None, r"review is closed \(Not permitted\)"),
+        ("<h1>Quiz</h1>", None, "no finished attempts"),
+    ],
+)
+def test__quiz_review__not_reviewable__refused_without_opening(page: str, attempt_id: int | None, message: str) -> None:
+    # Arrange
+    fake = FakeLms(quiz_page=page)
+
+    # Act / Assert
+    with pytest.raises(LmsError, match=message):
+        make_lms(fake).quiz_review(107, attempt_id)
+    assert not [p for _, _, p in fake.log if p == "/mod/quiz/review.php"]
+
+
+def test__quiz_review__redirect_to_attempt__not_followed() -> None:
+    # Arrange
+    fake = FakeLms(review_redirect="https://edu.hse.ru/mod/quiz/attempt.php?attempt=902")
+
+    # Act / Assert
+    with pytest.raises(LmsError, match="did not show the review"):
+        make_lms(fake).quiz_review(107)
+    assert not [p for _, _, p in fake.log if p == "/mod/quiz/attempt.php"]
+
+
+def test__quiz_review__redirect_to_login__session_expired() -> None:
+    # Arrange
+    fake = FakeLms(review_redirect="https://edu.hse.ru/login/index.php")
+
+    # Act / Assert
+    with pytest.raises(LmsError):
+        make_lms(fake).quiz_review(107)
 
 
 def test__forum__discussions__deduplicated_with_posts() -> None:
