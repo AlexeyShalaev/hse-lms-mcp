@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.10.0...hse-lms-mcp-v0.11.0) (2026-12-25)
+
+
+### Features
+
+* review of finished quiz attempts ([#32](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/32)) ([11f9aab](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/11f9aaba95be5642867c7fab4066af5ea3885869))
+
 ## [0.10.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.9.0...hse-lms-mcp-v0.10.0) (2026-12-18)
 
 
