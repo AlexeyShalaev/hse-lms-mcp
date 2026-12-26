@@ -13,6 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from hse_lms import mcp_server
 from hse_lms.mcp_server import BearerAuth, build_server, http_app
 from tests.unit.fake_lms import PDF, FakeLms, make_lms
+from tests.unit.fake_quiz import FakeQuiz
 
 pytestmark = pytest.mark.unit
 
@@ -177,6 +178,7 @@ def test__tools__read_tools__annotated_read_only() -> None:
         ("get_module", {"cmid": 102, "type": "assign"}, "Upload a PDF."),
         ("get_grades", {"course_id": 10}, "9,00"),
         ("get_forum", {"cmid": 101}, "First news"),
+        ("get_quiz_info", {"cmid": 107}, "Attempts allowed: 3"),
         ("list_quiz_attempts", {"cmid": 107}, "Not permitted"),
         ("get_quiz_review", {"cmid": 107}, "Pick the enabled transitions."),
     ],
@@ -191,6 +193,20 @@ def test__tools__read_calls__return_lms_data(name: str, args: dict[str, Any], ne
     # Assert
     assert not result.is_error
     assert needle in result.content[0].text
+
+
+def test__tools__quiz__status_only_and_no_way_to_answer() -> None:
+    # Arrange
+    server = build_server(lms=make_lms(FakeQuiz()))
+
+    # Act
+    result = call(server, "get_quiz_attempt_status", {"cmid": 107, "attempt_id": 900})
+
+    # Assert
+    assert not result.is_error
+    assert "One?" not in result.content[0].text
+    names = {n for n in tools(server) if "quiz" in n}
+    assert names == {"get_quiz_info", "get_quiz_attempt_status", "list_quiz_attempts", "get_quiz_review"}
 
 
 def test__tools__download_file__saved_into_download_dir(tmp_path: Path) -> None:

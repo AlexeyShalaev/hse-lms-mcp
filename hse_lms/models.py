@@ -160,6 +160,98 @@ class QuizReview(BaseModel):
     questions: list[QuizQuestion] = Field(default_factory=list)
 
 
+class QuizInfo(BaseModel):
+    """The quiz page: when and how the quiz can be taken."""
+
+    cmid: int
+    title: str = ""
+    dates: list[str] = Field(default_factory=list)
+    description: str = ""
+    rules: str | None = Field(default=None, description="Attempts allowed, time limit, grading: as shown in the LMS")
+    can_attempt: bool = Field(default=False, description="The LMS offers to start or continue an attempt now")
+    attempts: list[QuizAttempt] = Field(default_factory=list)
+
+
+class QuizSlot(BaseModel):
+    slot: int
+    number: str = ""
+    state: str = Field(default="", description="answersaved | notyetanswered | invalidanswer (incomplete) | ...")
+    state_text: str = ""
+    flagged: bool = False
+
+
+class QuizAttemptStatus(BaseModel):
+    """Progress of an attempt that is not finished yet; no question texts."""
+
+    cmid: int
+    attempt_id: int
+    seconds_left: int | None = Field(default=None, description="None when the quiz has no time limit")
+    answered: int = 0
+    total: int = 0
+    slots: list[QuizSlot] = Field(default_factory=list)
+
+
+class QuizChoice(BaseModel):
+    value: str = Field(description="What to pass as the answer")
+    text: str = ""
+    selected: bool = False
+
+
+class QuizField(BaseModel):
+    """A gap or an item to match."""
+
+    key: str = Field(description="Key of the answer, e.g. sub0")
+    label: str = Field(default="", description="The item to match, or [key] as placed in the question text")
+    value: str = ""
+    choices: list[QuizChoice] = Field(default_factory=list, description="Empty for a text field")
+
+
+class QuizTask(BaseModel):
+    """A question of an attempt in progress."""
+
+    slot: int
+    number: str = ""
+    type: str = ""
+    state: str = ""
+    mark: str | None = None
+    flagged: bool = False
+    text: str = ""
+    images: list[FileRef] = Field(default_factory=list)
+    multiple: bool = Field(default=False, description="Several options may be chosen")
+    options: list[QuizChoice] = Field(default_factory=list)
+    fields: list[QuizField] = Field(default_factory=list)
+    response: str | None = Field(default=None, description="Essay text saved so far")
+    supported: bool = Field(default=True, description="False: this type can only be answered in the browser")
+
+
+class QuizAttemptPage(BaseModel):
+    cmid: int
+    attempt_id: int
+    page: int = Field(description="From 0")
+    pages: int
+    sequential: bool = Field(default=False, description="Pages open one by one with no way back")
+    seconds_left: int | None = None
+    questions: list[QuizTask] = Field(default_factory=list)
+
+
+class QuizStartResult(BaseModel):
+    sent: bool = Field(description="False: nothing was started, confirm was not given")
+    info: QuizInfo
+    attempt_id: int | None = None
+
+
+class QuizAnswerResult(BaseModel):
+    slot: int
+    sent: bool
+    fields: dict[str, str] = Field(description="Form fields of the question that were (or would be) sent")
+    question: QuizTask = Field(description="After saving; before it for a dry run")
+
+
+class QuizFinishResult(BaseModel):
+    sent: bool = Field(description="False: the attempt is still open, confirm was not given")
+    status: QuizAttemptStatus = Field(description="Just before finishing")
+
+
 class Post(BaseModel):
     author: str | None = None
     time: str | None = None

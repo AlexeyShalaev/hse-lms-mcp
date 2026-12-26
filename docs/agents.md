@@ -124,7 +124,7 @@ table as shown, language varies), `files: list[FileRef]`, `feedback`, `can_edit`
 `needs_final_submit`.
 
 MCP tools (server `hse-lms-mcp`): `whoami`, `list_courses`, `get_course`,
-`get_deadlines`, `get_module`, `get_grades`, `list_quiz_attempts`, `get_quiz_review`, `get_forum`, `download_file` and, only with
+`get_deadlines`, `get_module`, `get_grades`, `get_quiz_info`, `get_quiz_attempt_status`, `list_quiz_attempts`, `get_quiz_review`, `get_forum`, `download_file` and, only with
 `submit_assignment(cmid, file_paths?, files?, replace?)` where `files` items are `{name, content_base64}`.
 
 Every MCP tool is on by default. `HSE_LMS_DISABLED_TOOLS` / `--disable-tools` (comma-separated names or
@@ -136,6 +136,22 @@ Every MCP tool is on by default. `HSE_LMS_DISABLED_TOOLS` / `--disable-tools` (c
 `lk_add_favorite_service`, `lk_remove_favorite_service`, `lk_send_feedback`);
 `HSE_LMS_ALLOW_SUBMIT=0` and `HSE_LMS_ALLOW_SOP_SUBMIT=0` still work. `build_server(disabled_tools=...,
 read_only=...)` does the same in code.
+
+### Quiz attempts (`Quiz`)
+
+`Quiz(lms=None, *, allow_attempts=False, **lms_kwargs)`. Reading: `info(cmid)`, `status(cmid, attempt_id)`,
+`questions(cmid, attempt_id, page=None)`. With `allow_attempts=True`: `start(cmid, password=None, confirm=False)`,
+`set_answer(cmid, attempt_id, slot, answer, dry_run=False)`, `clear_answer(...)`, `set_flag(..., flagged=True)`,
+`next_page(..., confirm=False)` for sequential quizzes and `finish(..., confirm=False)`.
+
+- `answer`: an option value; a list of values when `QuizTask.multiple`; `{key: value}` for `QuizTask.fields`;
+  plain text for an essay. Files of an essay and types with `supported=False` (ordering, drag and drop) are for
+  the browser.
+- One call sends the fields of one question and reads them back; other answers are not touched.
+- `start`, `next_page` and `finish` cannot be undone: without `confirm=True` they send nothing.
+- Only the SDK can take a quiz. The MCP server has `get_quiz_info` and `get_quiz_attempt_status`, neither of
+  which returns questions. Use this for practice quizzes and where the teacher allows such tools: answers to a
+  graded quiz must be the student's own.
 
 ### Teaching evaluation (`Sop`)
 
