@@ -74,6 +74,8 @@ from .models import (
     LkWrite,
     ModuleDetail,
     QuizAttempt,
+    QuizAttemptStatus,
+    QuizInfo,
     QuizReview,
     RuzLesson,
     RuzProgram,
@@ -98,6 +100,7 @@ from .models import (
     VkrPage,
     VkrWork,
 )
+from .quiz import Quiz
 from .ruz import Ruz
 from .servicedesk import ServiceDesk
 from .sop import Sop
@@ -382,6 +385,22 @@ def build_server(
     def get_grades(course_id: int) -> list[GradeItem]:
         """The user's grade report for a course."""
         return client().grades(course_id)
+
+    @tool(annotations=READ)
+    @_explain
+    def get_quiz_info(cmid: int) -> QuizInfo:
+        """Dates, limits and past attempts of a quiz, and whether it can be attempted now. Starts nothing."""
+        return Quiz(client()).info(cmid)
+
+    @tool(annotations=READ)
+    @_explain
+    def get_quiz_attempt_status(
+        cmid: int,
+        attempt_id: Annotated[int, Field(description="attempt= in the address of the attempt page")],
+    ) -> QuizAttemptStatus:
+        """Time left and which question numbers are answered in an attempt in progress. No question texts:
+        taking a quiz is the student's own work and is not available as a tool."""
+        return Quiz(client()).status(cmid, attempt_id)
 
     @tool(annotations=READ)
     @_explain

@@ -25,6 +25,8 @@ courseselect.hse.ru, www.hse.ru (открытый каталог ВКР) и ед
 | Страница, ссылка, тест, папка, файл | `module(cmid, type)` | `module` | `get_module` |
 | Оценки по курсу | `grades(id)` | `grades <id>` | `get_grades` |
 | Тест: попытки, разбор завершённой (вопросы, ответы, баллы) | `quiz_attempts(cmid)`, `quiz_review(cmid)` | `quiz <cmid> [--review]` | `list_quiz_attempts`, `get_quiz_review` |
+| Тест: сроки и лимиты, прогресс текущей попытки | `Quiz().info(cmid)`, `status(cmid, attempt_id)` | | `get_quiz_info`, `get_quiz_attempt_status` |
+| Тест: прохождение, только SDK, выключено по умолчанию | `Quiz(allow_attempts=True).start()`, `set_answer()`, `finish()` | | |
 | Форум (объявления) | `forum(cmid)` | `forum <cmid>` | `get_forum` |
 | Скачать файл | `download(url_or_cmid)` | `download` | `download_file` |
 | Сдать задание (выключено по умолчанию) | `submit_assignment(cmid, files)` | `submit` | `submit_assignment` |
