@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.1](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.13.0...hse-lms-mcp-v0.13.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* clean quiz grades and LMS error messages ([#38](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/38)) ([a9c9118](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/a9c9118db291d8f5a436363f170a5d35648779a4))
+
 ## [0.13.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.12.0...hse-lms-mcp-v0.13.0) (2026-12-26)
 
 
