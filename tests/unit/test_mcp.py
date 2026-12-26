@@ -34,6 +34,13 @@ def no_tool_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 WRITE_TOOLS = {
     "submit_assignment",
+    "start_quiz_attempt",
+    "set_quiz_answer",
+    "clear_quiz_answer",
+    "attach_quiz_files",
+    "set_quiz_flag",
+    "next_quiz_page",
+    "finish_quiz_attempt",
     "sop_submit",
     "electives_apply",
     "electives_choose_schedule",
@@ -195,18 +202,39 @@ def test__tools__read_calls__return_lms_data(name: str, args: dict[str, Any], ne
     assert needle in result.content[0].text
 
 
-def test__tools__quiz__status_only_and_no_way_to_answer() -> None:
+def test__tools__quiz__taken_from_start_to_finish() -> None:
     # Arrange
-    server = build_server(lms=make_lms(FakeQuiz()))
+    fake = FakeQuiz()
+    server = build_server(lms=make_lms(fake))
+    where = {"cmid": 107, "attempt_id": 900}
+    file = {"name": "proof.png", "content_base64": base64.b64encode(b"png").decode()}
 
-    # Act
-    result = call(server, "get_quiz_attempt_status", {"cmid": 107, "attempt_id": 900})
+    # Act / Assert
+    assert '"sent": false' in call(server, "start_quiz_attempt", {"cmid": 107}).content[0].text
+    assert fake.posts == []
+    for name, args, needle in (
+        ("start_quiz_attempt", {"cmid": 107, "confirm": True}, "900"),
+        ("get_quiz_questions", where, "One?"),
+        ("set_quiz_answer", {**where, "slot": 1, "answer": "1"}, '"answersaved"'),
+        ("set_quiz_answer", {**where, "slot": 2, "answer": ["0", "2"]}, '"answersaved"'),
+        ("set_quiz_answer", {**where, "slot": 4, "answer": {"sub0": "1"}}, '"answersaved"'),
+        ("clear_quiz_answer", {**where, "slot": 1}, '"notyetanswered"'),
+        ("attach_quiz_files", {**where, "slot": 6, "files": [file]}, "proof.png"),
+        ("set_quiz_flag", {**where, "slot": 1}, "flagged"),
+        ("get_quiz_attempt_status", where, '"answered": 2'),
+        ("finish_quiz_attempt", where, '"sent": false'),
+        ("finish_quiz_attempt", {**where, "confirm": True}, '"sent": true'),
+    ):
+        result = call(server, name, args)
+        assert not result.is_error, (name, result.content[0].text)
+        assert needle in result.content[0].text, name
+    assert fake.closed
 
-    # Assert
-    assert not result.is_error
-    assert "One?" not in result.content[0].text
-    names = {n for n in tools(server) if "quiz" in n}
-    assert names == {"get_quiz_info", "get_quiz_attempt_status", "list_quiz_attempts", "get_quiz_review"}
+
+def test__tools__next_quiz_page__sequential() -> None:
+    fake = FakeQuiz(sequential=True)
+    result = call(build_server(lms=make_lms(fake)), "next_quiz_page", {"cmid": 107, "attempt_id": 900, "confirm": True})
+    assert '"page": 1' in result.content[0].text
 
 
 def test__tools__download_file__saved_into_download_dir(tmp_path: Path) -> None:

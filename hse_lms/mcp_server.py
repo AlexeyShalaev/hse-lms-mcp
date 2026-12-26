@@ -73,10 +73,14 @@ from .models import (
     LkUnit,
     LkWrite,
     ModuleDetail,
+    QuizAnswerResult,
     QuizAttempt,
+    QuizAttemptPage,
     QuizAttemptStatus,
+    QuizFinishResult,
     QuizInfo,
     QuizReview,
+    QuizStartResult,
     RuzLesson,
     RuzProgram,
     RuzProgramTimetable,
@@ -110,11 +114,16 @@ INSTRUCTIONS = """\
 Tools for the user's own account in HSE systems; most are SmartLMS (edu.hse.ru, Moodle).
 Typical flow: list_courses, then get_course(course_id), then get_module(cmid, type) for one activity.
 get_deadlines covers all courses at once; dates are in Europe/Moscow unless configured otherwise.
+Taking a quiz: get_quiz_info(cmid), start_quiz_attempt(cmid), get_quiz_questions(cmid, attempt_id), set_quiz_answer for
+each question, get_quiz_attempt_status, finish_quiz_attempt. An attempt counts for the grade and often there is only
+one: the answers must be the user's own. Show the question, record what the user decided, never answer a graded quiz
+for them. Start, next_quiz_page and finish cannot be undone: call them without confirm first, show the result and
+repeat with confirm=true only after the user agrees.
 For a finished quiz: list_quiz_attempts(cmid), then get_quiz_review(cmid) to go through questions and mistakes.
 cmid (course module id) comes from get_course or get_deadlines; it is the id= in /mod/<type>/view.php?id=.
-Tools that change something (submit_assignment, sop_submit, the electives_*, servicedesk_* and lk_* writes) act
-on the user's real record: confirm with the user right before each call, naming what will be sent. The server
-owner may have switched any tool off.
+Tools that change something (submit_assignment, the quiz attempt tools, sop_submit, the electives_*,
+servicedesk_* and lk_* writes) act on the user's real record: confirm with the user right before each call,
+naming what will be sent. The server owner may have switched any tool off.
 sop_* tools cover the student evaluation of teaching (СОП, lms.hse.ru/rt), same HSE login. It is anonymous but
 mandatory and its results count in decisions about teachers: every rating and comment must come from the user.
 Never invent or "suggest by default" answers. Before sop_submit show the user the full list of answers and send
@@ -157,6 +166,8 @@ individual student timetables are not public.
 READ = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
 SAVE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
 SUBMIT = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True)
+
+_ATTEMPT = "From start_quiz_attempt, or attempt= in the address of the attempt page"
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
@@ -280,6 +291,9 @@ def build_server(
                 state["lms"] = lms or Lms(cookie=os.environ.get("HSE_LMS_COOKIE"), allow_write=submit)
             return state["lms"]
 
+    def quiz() -> Quiz:
+        return Quiz(client(), allow_attempts=True)
+
     def sop() -> Sop:
         lms_client = client()
         with guard:
@@ -390,17 +404,111 @@ def build_server(
     @_explain
     def get_quiz_info(cmid: int) -> QuizInfo:
         """Dates, limits and past attempts of a quiz, and whether it can be attempted now. Starts nothing."""
-        return Quiz(client()).info(cmid)
+        return quiz().info(cmid)
 
     @tool(annotations=READ)
     @_explain
     def get_quiz_attempt_status(
         cmid: int,
-        attempt_id: Annotated[int, Field(description="attempt= in the address of the attempt page")],
+        attempt_id: Annotated[int, Field(description=_ATTEMPT)],
     ) -> QuizAttemptStatus:
-        """Time left and which question numbers are answered in an attempt in progress. No question texts:
-        taking a quiz is the student's own work and is not available as a tool."""
-        return Quiz(client()).status(cmid, attempt_id)
+        """Time left and which questions are answered in an attempt in progress, without their texts."""
+        return quiz().status(cmid, attempt_id)
+
+    @tool(annotations=READ)
+    @_explain
+    def get_quiz_questions(
+        cmid: int,
+        attempt_id: Annotated[int, Field(description=_ATTEMPT)],
+        page: Annotated[
+            int | None, Field(description="From 0; by default the first or, if sequential, current")
+        ] = None,
+    ) -> QuizAttemptPage:
+        """One page of an attempt in progress: question texts, options with the values to answer with, pictures (save
+        them with download_file), answers saved so far, time left."""
+        return quiz().questions(cmid, attempt_id, page)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def start_quiz_attempt(
+        cmid: int,
+        password: Annotated[str | None, Field(description="Quiz password from the teacher, if there is one")] = None,
+        confirm: Annotated[bool, Field(description="False only shows the rules and starts nothing")] = False,
+    ) -> QuizStartResult:
+        """Start a quiz attempt, or open the one in progress. Uses up an attempt and starts the clock: show the user
+        the attempts allowed and the time limit first and pass confirm only after they agree."""
+        return quiz().start(cmid, password=password, confirm=confirm)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def set_quiz_answer(
+        cmid: int,
+        attempt_id: Annotated[int, Field(description=_ATTEMPT)],
+        slot: int,
+        answer: Annotated[
+            str | list[str] | dict[str, str],
+            Field(
+                description="One option value; a list of values if the question is multiple; all values in the new "
+                "order if it is ordered; {key: value} for its fields; text for an essay"
+            ),
+        ],
+        dry_run: Annotated[bool, Field(description="Only check and show what would be sent")] = False,
+    ) -> QuizAnswerResult:
+        """Save the user's answer to one question and read it back. It can be changed until the attempt is finished.
+        The answer is the user's decision: do not choose it for them in a graded quiz."""
+        return quiz().set_answer(cmid, attempt_id, slot, answer, dry_run=dry_run)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def clear_quiz_answer(
+        cmid: int, attempt_id: Annotated[int, Field(description=_ATTEMPT)], slot: int
+    ) -> QuizAnswerResult:
+        """Remove the saved answer to one question."""
+        return quiz().clear_answer(cmid, attempt_id, slot)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def attach_quiz_files(
+        cmid: int,
+        attempt_id: Annotated[int, Field(description=_ATTEMPT)],
+        slot: int,
+        file_paths: list[str] | None = None,
+        files: list[InlineFile] | None = None,
+        replace: Annotated[bool, Field(description="Remove the files attached before")] = False,
+    ) -> QuizAnswerResult:
+        """Attach the user's files to an essay question (accepts_files). file_paths are paths on the server's machine;
+        use files (base64) when the server is remote."""
+        return quiz().attach_files(cmid, attempt_id, slot, _file_inputs(file_paths, files), replace=replace)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def set_quiz_flag(
+        cmid: int, attempt_id: Annotated[int, Field(description=_ATTEMPT)], slot: int, flagged: bool = True
+    ) -> str:
+        """Flag a question to come back to it, or remove the flag. Does not affect the grade."""
+        quiz().set_flag(cmid, attempt_id, slot, flagged)
+        return f"slot {slot}: {'flagged' if flagged else 'flag removed'}"
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def next_quiz_page(
+        cmid: int,
+        attempt_id: Annotated[int, Field(description=_ATTEMPT)],
+        confirm: Annotated[bool, Field(description="False returns the current page and moves nothing")] = False,
+    ) -> QuizAttemptPage:
+        """Only for a sequential quiz: go to the next page. The current one cannot be opened again."""
+        return quiz().next_page(cmid, attempt_id, confirm=confirm)
+
+    @tool(annotations=SUBMIT)
+    @_explain
+    def finish_quiz_attempt(
+        cmid: int,
+        attempt_id: Annotated[int, Field(description=_ATTEMPT)],
+        confirm: Annotated[bool, Field(description="False only shows which questions are answered")] = False,
+    ) -> QuizFinishResult:
+        """Submit all answers and finish the attempt for good. Show the user the unanswered questions first and pass
+        confirm only after they agree. Then get_quiz_review shows the result if the teacher opened it."""
+        return quiz().finish(cmid, attempt_id, confirm=confirm)
 
     @tool(annotations=READ)
     @_explain

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs
 
@@ -11,8 +12,17 @@ from tests.unit.fake_lms import FakeLms, html, redirect
 
 BASE = "https://edu.hse.ru"
 QUIZ = f"{BASE}/mod/quiz"
-KINDS = {1: "multichoice", 2: "multichoice", 3: "truefalse", 4: "match", 5: "multianswer", 6: "essay", 7: "ordering"}
-PAGES = {1: 0, 2: 0, 3: 0, 4: 1, 5: 1, 6: 1, 7: 1}
+KINDS = {
+    1: "multichoice",
+    2: "multichoice",
+    3: "truefalse",
+    4: "match",
+    5: "multianswer",
+    6: "essay",
+    7: "ordering",
+    8: "ddwtos",
+}
+PAGES = {1: 0, 2: 0, 3: 0, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1}
 START = f'<form action="{QUIZ}/startattempt.php" method="post"><input type="hidden" name="cmid" value="107"></form>'
 PREFLIGHT = f"""<form action="{QUIZ}/startattempt.php" method="post"><input type="hidden" name="cmid" value="107">
 <input type="hidden" name="_qf__mod_quiz_form_preflight_check_form" value="1">%s</form>"""
@@ -30,6 +40,7 @@ class FakeQuiz(FakeLms):
     answers: dict[int, dict[str, str]] = field(default_factory=dict)
     seq: dict[int, int] = field(default_factory=dict)
     flags: set[int] = field(default_factory=set)
+    attached: dict[str, bytes] = field(default_factory=dict)
     posts: list[tuple[str, dict[str, str]]] = field(default_factory=list)
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
@@ -72,11 +83,23 @@ class FakeQuiz(FakeLms):
             if page < self.current:
                 return redirect(f"{QUIZ}/startattempt.php?cmid=107&sesskey=SK")
             self.current = page
+        self.draft = dict(self.attached)  # every opening makes a fresh draft copy
+        manager = {
+            "itemid": 55,
+            "list": [{"filename": n} for n in self.attached],
+            "maxfiles": "1",
+            "context": {"id": 7},
+            "client_id": "c",
+            "accepted_types": ["web_image"],
+            "filepicker": {"accepted_types": [".png"], "repositories": {"4": {"type": "upload"}}},
+        }
+        other = {**manager, "itemid": 54, "list": [{"filename": "other.png"}]}
+        scripts = "".join(f"M.form_filemanager.init(Y, {json.dumps(m)});" for m in (other, manager))
         mode = "sequential" if self.sequential else "free"
         nav = "".join(f'<a id="quiznavbutton{s}" data-quiz-page="{p}" class="{mode}">{s}</a>' for s, p in PAGES.items())
         questions = "".join(self.question(s) for s, p in PAGES.items() if p == page)
         return html(
-            f'<script>M.mod_quiz.timer.init(Y, 1151, false)</script>{nav}<form id="responseform">{questions}'
+            f'<script>M.mod_quiz.timer.init(Y, 1151, false);{scripts}</script>{nav}<form id="responseform">{questions}'
             f'<input type="hidden" name="thispage" value="{page}"></form>'
         )
 
@@ -85,7 +108,9 @@ class FakeQuiz(FakeLms):
         return (
             "answersaved"
             if any(
-                v not in ("", "0", "-1") or (k == "answer" and v == "0") for k, v in mine.items() if k != "answerformat"
+                v not in ("", "0", "-1") or (k == "answer" and v == "0")
+                for k, v in mine.items()
+                if k not in ("answerformat", "attachments")
             )
             else "notyetanswered"
         )
@@ -99,6 +124,7 @@ class FakeQuiz(FakeLms):
         def pick(key: str, value: str) -> str:
             return "selected" if mine.get(key) == value else ""
 
+        order = mine.get("response_1", "ordering_item_a,ordering_item_b").split(",")
         body = {
             1: '<div class="qtext">One?</div>'
             + "".join(
@@ -128,8 +154,12 @@ class FakeQuiz(FakeLms):
             f'<label for="{p}r0">blue</label><input type="radio" name="{p}sub2_answer" value="-1"></p>',
             6: f'<div class="qtext">Explain</div><textarea name="{p}answer">'
             f"{mine.get('answer', '').replace('&', '&amp;').replace('<', '&lt;')}</textarea>"
-            f'<input type="hidden" name="{p}answerformat" value="1">',
-            7: f'<div class="qtext">Order</div><input type="hidden" name="{p}response_1" value="a,b">',
+            f'<input type="hidden" name="{p}answerformat" value="1">'
+            f'<input type="hidden" name="{p}attachments" value="55">',
+            7: '<div class="qtext">Order<div class="ablock"><ul>'
+            + "".join(f'<li id="{i}"><div data-itemcontent>item {i[-1]}</div></li>' for i in order)
+            + f'</ul></div></div><input type="hidden" name="{p}response_1" value="{",".join(order)}">',
+            8: f'<div class="qtext">Drag</div><input type="hidden" name="{p}p1" value="0">',
         }[slot]
         flagged = "checked" if slot in self.flags else ""
         return (
@@ -172,6 +202,8 @@ class FakeQuiz(FakeLms):
             self.seq[slot] = self.seq.get(slot, 1) + 1
             if not self.drop_answers:
                 mine = {k.removeprefix(prefix): v for k, v in form.items() if k.startswith(prefix)}
+                if slot == 6:
+                    self.attached = dict(self.draft)
                 self.answers[slot] = {k: v for k, v in mine.items() if not k.startswith(":")}
         return redirect(f"{QUIZ}/attempt.php?attempt=900&cmid=107&page={form['nextpage']}")
 

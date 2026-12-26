@@ -33,7 +33,7 @@ def test__status__attempt_in_progress__counts_and_time_left() -> None:
     status = make(fake, allow=False).status(107, 900)
 
     # Assert
-    assert (status.answered, status.total, status.seconds_left) == (1, 7, 60)
+    assert (status.answered, status.total, status.seconds_left) == (1, 8, 60)
     assert [s.slot for s in status.slots if s.flagged] == [2]
     assert status.slots[0].state == "answersaved"
 
@@ -52,14 +52,17 @@ def test__questions__both_pages__every_type_described() -> None:
     assert many.multiple
     assert [(o.value, o.text) for o in many.options] == [("0", "many 0"), ("1", "many 1"), ("2", "many 2")]
     assert [o.value for o in sound.options] == ["1", "0"]
-    match, gaps, essay, ordering = second.questions
+    match, gaps, essay, ordering, drag = second.questions
     assert [(f.key, f.label, len(f.choices)) for f in match.fields] == [("sub0", "item 0", 2), ("sub1", "item 1", 2)]
     assert [(f.key, [c.text for c in f.choices]) for f in gaps.fields] == [
         ("sub1_answer", []),
         ("sub2_answer", ["blue"]),
     ]
     assert "2+2=[sub1_answer]" in gaps.text
-    assert (essay.type, essay.supported, ordering.supported) == ("essay", True, False)
+    assert (essay.type, essay.accepts_files, essay.files) == ("essay", True, [])
+    assert (ordering.ordered, ordering.text) == (True, "Order")
+    assert [(o.value, o.text) for o in ordering.options] == [("a", "item a"), ("b", "item b")]
+    assert (ordering.supported, drag.supported) == (True, False)
 
 
 @pytest.mark.parametrize(
@@ -71,7 +74,7 @@ def test__questions__both_pages__every_type_described() -> None:
         (3, "1", {"answer": "1"}),
         (4, {"sub1": "1"}, {"sub0": "0", "sub1": "1"}),
         (5, {"sub1_answer": "4", "sub2_answer": "0"}, {"sub1_answer": "4", "sub2_answer": "0"}),
-        (6, "a < b\nso", {"answer": "<p>a &lt; b</p><p>so</p>", "answerformat": "1"}),
+        (6, "a < b\nso", {"answer": "<p>a &lt; b</p><p>so</p>", "answerformat": "1", "attachments": "55"}),
     ],
 )
 def test__set_answer__each_type__saved_alone_then_cleared(slot: int, answer: Any, saved: dict[str, str]) -> None:
@@ -117,6 +120,8 @@ def test__set_answer__dry_run__nothing_posted() -> None:
         (4, {"sub9": "1"}, "unknown"),
         (4, {"sub0": "7"}, "unknown"),
         (6, " ", "essay"),
+        (7, ["b"], "all its items"),
+        (7, "b", "all its items"),
         (99, "1", "no question in slot 99"),
     ],
 )
@@ -131,8 +136,57 @@ def test__set_answer__does_not_fit__refused_before_sending(slot: int, answer: An
 
 
 def test__set_answer__unsupported_type__refused() -> None:
-    with pytest.raises(LmsError, match="ordering are not supported"):
-        make(FakeQuiz()).set_answer(107, 900, 7, "x")
+    with pytest.raises(LmsError, match="ddwtos are not supported"):
+        make(FakeQuiz()).set_answer(107, 900, 8, "x")
+
+
+def test__set_answer__ordering__new_order_kept_and_not_clearable() -> None:
+    # Arrange
+    fake = FakeQuiz()
+    quiz = make(fake)
+
+    # Act
+    result = quiz.set_answer(107, 900, 7, ["b", "a"])
+
+    # Assert
+    assert [o.value for o in result.question.options] == ["b", "a"]
+    assert fake.answers[7] == {"response_1": "ordering_item_b,ordering_item_a"}
+    with pytest.raises(ValueError, match="cannot be cleared"):
+        quiz.clear_answer(107, 900, 7)
+
+
+def test__attach_files__essay__text_kept_and_files_replaced_only_on_request() -> None:
+    # Arrange
+    fake = FakeQuiz()
+    quiz = make(fake)
+    quiz.set_answer(107, 900, 6, "text")
+
+    # Act
+    result = quiz.attach_files(107, 900, 6, [("a.png", b"1")])
+
+    # Assert
+    assert (result.question.files, result.question.response) == (["a.png"], "text")
+    assert fake.attached == {"a.png": b"1"}
+    with pytest.raises(SubmissionError, match=r"already has files: a\.png"):
+        quiz.attach_files(107, 900, 6, [("b.png", b"2")])
+    assert quiz.attach_files(107, 900, 6, [("b.png", b"2")], replace=True).question.files == ["b.png"]
+    assert quiz.set_answer(107, 900, 6, "new text").question.files == ["b.png"]
+    assert fake.attached == {"b.png": b"2"}
+
+
+def test__attach_files__does_not_fit__refused_before_uploading() -> None:
+    # Arrange
+    fake = FakeQuiz()
+    quiz = make(fake)
+
+    # Act / Assert
+    with pytest.raises(ValueError, match="does not take files"):
+        quiz.attach_files(107, 900, 1, [("a.png", b"1")])
+    with pytest.raises(SubmissionError, match="accepted types"):
+        quiz.attach_files(107, 900, 6, [("a.pdf", b"1")])
+    with pytest.raises(SubmissionError, match="at most 1"):
+        quiz.attach_files(107, 900, 6, [("a.png", b"1"), ("b.png", b"2")])
+    assert fake.uploads == {}
 
 
 def test__set_answer__lms_drops_it__reported() -> None:
@@ -238,6 +292,7 @@ def test__writes__not_allowed__refused_without_requests() -> None:
         lambda: quiz.set_answer(107, 900, 1, "1"),
         lambda: quiz.clear_answer(107, 900, 1),
         lambda: quiz.set_flag(107, 900, 1),
+        lambda: quiz.attach_files(107, 900, 6, [("a.png", b"1")]),
         lambda: quiz.next_page(107, 900, confirm=True),
         lambda: quiz.finish(107, 900, confirm=True),
     ):
