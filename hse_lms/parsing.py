@@ -439,6 +439,16 @@ def filemanager_options(html: str) -> dict[str, Any] | None:
     return obj if isinstance(obj, dict) else None
 
 
+def filemanager_for(html: str, itemid: str) -> dict[str, Any] | None:
+    """Options of the file manager of one draft area, for pages that have several."""
+    marker = "M.form_filemanager.init(Y, "
+    for part in html.split(marker)[1:]:
+        found = filemanager_options(marker + part)
+        if found is not None and str(found.get("itemid")) == itemid:
+            return found
+    return None
+
+
 def hidden_inputs(form: Tag) -> dict[str, str]:
     return {attr(i, "name"): attr(i, "value") for i in form.select("input[type=hidden]") if attr(i, "name")}
 

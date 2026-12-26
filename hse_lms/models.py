@@ -220,7 +220,10 @@ class QuizTask(BaseModel):
     multiple: bool = Field(default=False, description="Several options may be chosen")
     options: list[QuizChoice] = Field(default_factory=list)
     fields: list[QuizField] = Field(default_factory=list)
+    ordered: bool = Field(default=False, description="Options are items to put in order; listed in the current order")
     response: str | None = Field(default=None, description="Essay text saved so far")
+    accepts_files: bool = Field(default=False, description="An essay that takes attachments")
+    files: list[str] = Field(default_factory=list, description="Names of the files attached so far")
     supported: bool = Field(default=True, description="False: this type can only be answered in the browser")
 
 

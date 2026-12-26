@@ -4,8 +4,8 @@ Moodle has no web service for this under a browser session, so the client posts 
 Every write names one question in ``slots`` and sends only its fields: the other answers are not touched.
 
 Writing needs ``allow_attempts=True``. Starting and finishing cannot be undone, so without ``confirm=True`` they
-only report what would happen. These methods are deliberately not MCP tools: use them for practice quizzes and
-where the teacher allows such tools; answers to a graded quiz must be the student's own.
+only report what would happen. Answers to a graded quiz must be the student's own: the course rules and the
+teacher decide whether a tool may be used there.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from __future__ import annotations
 import functools
 import html as html_lib
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any, Concatenate, ParamSpec, TypeVar
 from urllib.parse import parse_qs, urljoin, urlparse
 
@@ -21,7 +21,7 @@ import httpx
 from bs4 import BeautifulSoup, Tag
 
 from . import parsing
-from .client import _REDIRECT, BASE_URL, Lms, _is_login_path
+from .client import _REDIRECT, BASE_URL, FileInput, Lms, _is_login_path, _load_files, _SubmissionForm
 from .errors import LmsError, SessionExpiredError, SubmissionError, WriteNotAllowedError
 from .models import (
     QuizAnswerResult,
@@ -39,12 +39,13 @@ from .parsing import attr, classes, html_to_text, soup
 
 __all__ = ["Answer", "Quiz"]
 
-# An option value; several option values; or ``{field key: value}`` for matching and gaps.
+# An option value; several option values (all, in order, when ``ordered``); ``{field key: value}`` for gaps.
 Answer = str | int | list[str] | list[int] | dict[str, str]
 
 _CHOICE = frozenset({"multichoice", "truefalse", "calculatedmulti"})
 _PROCESS = "/mod/quiz/processattempt.php"
 _SEQUENCE = ":sequencecheck"
+_ITEM = "ordering_item_"
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
@@ -134,15 +135,21 @@ def _task(que: Tag) -> QuizTask:
             value = attr(b, "name").rsplit("_choice", 1)[-1] if task.multiple else attr(b, "value")
             if value != "-1":
                 task.options.append(QuizChoice(value=value, text=_label(body, b), selected=b.has_attr("checked")))
+    elif kind == "ordering":
+        task.ordered = True
+        for li in body.select(f'li[id^="{_ITEM}"]'):
+            shown = li.select_one("[data-itemcontent]") or li
+            task.options.append(QuizChoice(value=attr(li, "id").removeprefix(_ITEM), text=html_to_text(shown)))
     else:
         _read_gaps(body, prefix, task)
+    task.accepts_files = body.select_one('input[name$="_attachments"]') is not None
     question = body.select_one(".qtext")
     if question is None:
-        for junk in body.select("textarea, .ablock, legend"):
-            junk.decompose()
         question = body
+    for junk in question.select("textarea, .ablock, legend"):  # ordering keeps its items inside .qtext
+        junk.decompose()
     task.text = html_to_text(question)
-    task.supported = bool(task.options or task.fields or essay is not None)
+    task.supported = bool(task.options or task.fields or essay is not None or task.accepts_files)
     return task
 
 
@@ -353,8 +360,18 @@ class Quiz:
             pages=max(_pages(page).values(), default=0) + 1,
             sequential=self._sequential(page),
             seconds_left=_seconds_left(html),
-            questions=[_task(q) for q in page.select("#responseform div.que")],
+            questions=[self._described(q, html) for q in page.select("#responseform div.que")],
         )
+
+    @staticmethod
+    def _described(que: Tag, html: str) -> QuizTask:
+        """The question with the names of its attached files, which only the page's script knows."""
+        draft = que.select_one('input[name$="_attachments"]')
+        task = _task(que)
+        if draft is not None:
+            opts = parsing.filemanager_for(html, attr(draft, "value")) or {}
+            task.files = [str(f.get("filename")) for f in opts.get("list") or []]
+        return task
 
     # -------------------------------------------------------------- writing
 
@@ -402,7 +419,8 @@ class Quiz:
             cmid: the quiz's course module id.
             attempt_id: the attempt.
             slot: `QuizTask.slot`.
-            answer: by question type: an option value; a list of option values when ``multiple``; ``{key: value}``
+            answer: by question type: an option value; a list of option values when ``multiple``; every option
+                value in the new order when ``ordered``; ``{key: value}``
                 for ``fields`` (keys left out keep their value); plain text for an essay.
             dry_run: check the answer and return the fields without sending them.
 
@@ -417,21 +435,59 @@ class Quiz:
         """Remove the answer to one question."""
         return self._save(int(cmid), int(attempt_id), int(slot), None, dry_run)
 
-    def _question(self, cmid: int, attempt_id: int, slot: int) -> tuple[Tag, int]:
-        _, page = self._page(cmid, attempt_id, None)
+    @_live
+    def attach_files(
+        self, cmid: int, attempt_id: int, slot: int, files: Iterable[FileInput], *, replace: bool = False
+    ) -> QuizAnswerResult:
+        """Attach files to an essay and save it. The text saved so far stays.
+
+        Args:
+            cmid: the quiz's course module id.
+            attempt_id: the attempt.
+            slot: `QuizTask.slot` of a question with ``accepts_files``.
+            files: paths, or ``(name, content)`` pairs.
+            replace: remove the files attached before instead of refusing.
+        """
+        self._writable()
+        cmid, attempt_id, slot = int(cmid), int(attempt_id), int(slot)
+        items = _load_files(files)
+        que, page, html = self._question(cmid, attempt_id, slot)
+        prefix, fields = _prefix(que)[0], _fields(que)
+        draft = fields.get(f"{prefix}attachments")
+        opts = parsing.filemanager_for(html, draft) if draft else None
+        if draft is None or opts is None:
+            raise ValueError(f"slot {slot} does not take files")
+        form = _SubmissionForm.from_options({"files_filemanager": draft}, opts)
+        form.check(items)
+        old = {str(f.get("filename")) for f in opts.get("list") or []}
+        if old and not replace:
+            raise SubmissionError(f"slot {slot} already has files: {', '.join(sorted(old))}; pass replace=True")
+        if old:
+            self.lms._clear_draft(form, old)
+        for name, body in items:
+            self.lms._upload(form, name, body)
+        self._send(cmid, attempt_id, slot, page, fields)
+        after, _, html = self._question(cmid, attempt_id, slot)
+        saved = self._described(after, html)
+        if set(saved.files) != {name for name, _ in items}:
+            raise SubmissionError(f"slot {slot}: the LMS shows files {saved.files}, check them in the browser")
+        return QuizAnswerResult(slot=slot, sent=True, fields=fields, question=saved)
+
+    def _question(self, cmid: int, attempt_id: int, slot: int) -> tuple[Tag, int, str]:
+        html, page = self._page(cmid, attempt_id, None)
         pages = _pages(page)
         if slot not in pages:
             raise ValueError(f"no question in slot {slot}, slots: {sorted(pages)}")
         if pages[slot] != self._current(page):
-            _, page = self._page(cmid, attempt_id, pages[slot])
+            html, page = self._page(cmid, attempt_id, pages[slot])
         for que in page.select("#responseform div.que"):
             if _prefix(que)[1] == slot:
-                return que, pages[slot]
+                return que, pages[slot], html
         raise LmsError(f"slot {slot} is not on its page")
 
     def _save(self, cmid: int, attempt_id: int, slot: int, answer: Answer | None, dry_run: bool) -> QuizAnswerResult:
         self._writable()
-        que, page = self._question(cmid, attempt_id, slot)
+        que, page, _ = self._question(cmid, attempt_id, slot)
         prefix, _ = _prefix(que)
         fields = _fields(que)
         if f"{prefix}{_SEQUENCE}" not in fields:  # Moodle would silently ignore the answer
@@ -443,21 +499,9 @@ class Quiz:
         fields.update({n: v for n, v in wanted.items() if v is not None})
         if dry_run:
             return QuizAnswerResult(slot=slot, sent=False, fields=fields, question=task)
-        r = self._post(
-            f"{_PROCESS}?cmid={cmid}",
-            {
-                "attempt": str(attempt_id),
-                "thispage": str(page),
-                "nextpage": str(page),
-                "timeup": "0",
-                "mdlscrollto": "",
-                "slots": str(slot),
-                **fields,
-            },
-        )
-        self._accepted(r, "the answer")
-        after, _ = self._question(cmid, attempt_id, slot)
-        kept, saved = _fields(after), _task(after)
+        self._send(cmid, attempt_id, slot, page, fields)
+        after, _, html = self._question(cmid, attempt_id, slot)
+        kept, saved = _fields(after), self._described(after, html)
         if answer is None:
             ok = saved.state != "answersaved" and saved.response is None
         else:
@@ -467,6 +511,19 @@ class Quiz:
         if not ok:
             raise SubmissionError(f"slot {slot}: the LMS did not keep the answer, check it in the browser")
         return QuizAnswerResult(slot=slot, sent=True, fields=fields, question=saved)
+
+    def _send(self, cmid: int, attempt_id: int, slot: int, page: int, fields: dict[str, str]) -> None:
+        """Save one question and stay on its page."""
+        data = {
+            "attempt": str(attempt_id),
+            "thispage": str(page),
+            "nextpage": str(page),
+            "timeup": "0",
+            "mdlscrollto": "",
+            "slots": str(slot),
+            **fields,
+        }
+        self._accepted(self._post(f"{_PROCESS}?cmid={cmid}", data), "the answer")
 
     def _accepted(self, r: httpx.Response, what: str) -> None:
         if r.status_code not in _REDIRECT:
@@ -479,7 +536,7 @@ class Quiz:
     def set_flag(self, cmid: int, attempt_id: int, slot: int, flagged: bool = True) -> None:
         """Flag a question to come back to it, or remove the flag."""
         self._writable()
-        que, _ = self._question(int(cmid), int(attempt_id), int(slot))
+        que, _, _ = self._question(int(cmid), int(attempt_id), int(slot))
         data = que.select_one("input.questionflagpostdata")
         if data is None:
             raise LmsError(f"slot {slot} cannot be flagged")
@@ -545,6 +602,8 @@ def _answer_fields(task: QuizTask, prefix: str, fields: dict[str, str], answer: 
     """Form fields for an answer; ``None`` means the field must be absent. ``answer=None`` clears."""
     if not task.supported:
         raise LmsError(f"slot {task.slot}: questions of type {task.type} are not supported, answer in the browser")
+    if task.ordered:
+        return _order_fields(task, prefix, fields, answer)
     if task.options:
         return _choice_fields(task, prefix, answer)
     if task.fields:
@@ -555,6 +614,18 @@ def _answer_fields(task: QuizTask, prefix: str, fields: dict[str, str], answer: 
     if body and fields.get(f"{prefix}answerformat") == "1":  # FORMAT_HTML
         body = "".join(f"<p>{html_lib.escape(p)}</p>" for p in body.split("\n") if p.strip())
     return {f"{prefix}answer": body}
+
+
+def _order_fields(task: QuizTask, prefix: str, fields: dict[str, str], answer: Answer | None) -> dict[str, str | None]:
+    if answer is None:
+        raise ValueError(f"slot {task.slot}: an order cannot be cleared, only changed")
+    known = [o.value for o in task.options]
+    if not isinstance(answer, list) or sorted(map(str, answer)) != sorted(known):
+        raise ValueError(f"slot {task.slot} takes all its items in the new order: {known}")
+    name = next((n for n in fields if n.startswith(f"{prefix}response_")), None)
+    if name is None:
+        raise LmsError(f"slot {task.slot}: no field for the order")
+    return {name: ",".join(f"{_ITEM}{v}" for v in answer)}
 
 
 def _choice_fields(task: QuizTask, prefix: str, answer: Answer | None) -> dict[str, str | None]:

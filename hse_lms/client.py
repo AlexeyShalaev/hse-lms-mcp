@@ -880,7 +880,13 @@ class _SubmissionForm:
         hidden = parsing.hidden_inputs(form)
         if "files_filemanager" not in hidden:
             raise SubmissionError("the assignment does not accept file submissions")
-        repos = (opts.get("filepicker") or {}).get("repositories") or {}
+        return cls.from_options(hidden, opts)
+
+    @classmethod
+    def from_options(cls, hidden: dict[str, str], opts: dict[str, Any]) -> _SubmissionForm:
+        """From the settings of a file manager; ``hidden["files_filemanager"]`` is its draft area."""
+        picker = opts.get("filepicker") or {}
+        repos = picker.get("repositories") or {}
         repo_id = next((k for k, v in repos.items() if isinstance(v, dict) and v.get("type") == "upload"), None)
         context_id = (opts.get("context") or {}).get("id")
         if not repo_id or not context_id or not opts.get("client_id"):
@@ -893,7 +899,8 @@ class _SubmissionForm:
             maxfiles=int(opts.get("maxfiles") or -1),
             maxbytes=int(opts.get("maxbytes") or -1),
             areamaxbytes=int(opts.get("areamaxbytes") or -1),
-            accepted_types=[str(t) for t in opts.get("accepted_types") or []],
+            # The picker lists extensions; the manager may name a group ("web_image"), which uploads reject.
+            accepted_types=[str(t) for t in picker.get("accepted_types") or opts.get("accepted_types") or []],
             license=str(opts.get("defaultlicense") or "unknown"),
         )
 

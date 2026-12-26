@@ -25,7 +25,7 @@ MCP-сервер `hse-lms-mcp` подключается к любому клие
 
 !!! warning "Инструменты, которые меняют данные"
     Все инструменты включены по умолчанию, в том числе меняющие данные: сдача задания (`submit_assignment`),
-    отправка анкеты СОП (`sop_submit`), подача, выбор расписания и отзыв заявок на курсы (`electives_apply`,
+    прохождение тестов (`start_quiz_attempt`, `set_quiz_answer`, `finish_quiz_attempt` и др.), отправка анкеты СОП (`sop_submit`), подача, выбор расписания и отзыв заявок на курсы (`electives_apply`,
     `electives_choose_schedule`, `electives_withdraw`), обращения в сервис-деск: подача, комментарий, файлы,
     отмена и согласование (`servicedesk_create_request`, `servicedesk_add_comment`, `servicedesk_add_attachments`,
     `servicedesk_transition_request`, `servicedesk_answer_approval`). Клиент спрашивает разрешение на каждый

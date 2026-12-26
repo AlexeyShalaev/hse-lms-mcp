@@ -129,7 +129,7 @@ MCP tools (server `hse-lms-mcp`): `whoami`, `list_courses`, `get_course`,
 
 Every MCP tool is on by default. `HSE_LMS_DISABLED_TOOLS` / `--disable-tools` (comma-separated names or
 `fnmatch` globs) removes tools, `HSE_LMS_READ_ONLY=1` / `--read-only` removes every destructive one
-(`submit_assignment`, `sop_submit`, `electives_apply`, `electives_choose_schedule`, `electives_withdraw`,
+(`submit_assignment`, the quiz writes, `sop_submit`, `electives_apply`, `electives_choose_schedule`, `electives_withdraw`,
 `servicedesk_create_request`, `servicedesk_add_comment`, `servicedesk_add_attachments`,
 `servicedesk_transition_request`, `servicedesk_answer_approval` and the `lk_*` writes:
 `lk_mark_notification_read`, `lk_mark_announcement_read`, `lk_add_contact`, `lk_remove_contact`,
@@ -144,14 +144,17 @@ read_only=...)` does the same in code.
 `set_answer(cmid, attempt_id, slot, answer, dry_run=False)`, `clear_answer(...)`, `set_flag(..., flagged=True)`,
 `next_page(..., confirm=False)` for sequential quizzes and `finish(..., confirm=False)`.
 
-- `answer`: an option value; a list of values when `QuizTask.multiple`; `{key: value}` for `QuizTask.fields`;
-  plain text for an essay. Files of an essay and types with `supported=False` (ordering, drag and drop) are for
-  the browser.
+- `answer`: an option value; a list of values when `QuizTask.multiple`; every value in the new order when
+  `ordered`; `{key: value}` for `QuizTask.fields`; plain text for an essay. `attach_files(cmid, attempt_id, slot,
+  files, replace=False)` adds files when `accepts_files`. Types with `supported=False` (drag and drop) are for the
+  browser.
 - One call sends the fields of one question and reads them back; other answers are not touched.
 - `start`, `next_page` and `finish` cannot be undone: without `confirm=True` they send nothing.
-- Only the SDK can take a quiz. The MCP server has `get_quiz_info` and `get_quiz_attempt_status`, neither of
-  which returns questions. Use this for practice quizzes and where the teacher allows such tools: answers to a
-  graded quiz must be the student's own.
+- MCP tools: `get_quiz_info`, `get_quiz_attempt_status`, `get_quiz_questions` and the writes `start_quiz_attempt`,
+  `set_quiz_answer`, `clear_quiz_answer`, `attach_quiz_files`, `set_quiz_flag`, `next_quiz_page`,
+  `finish_quiz_attempt`. All are on by default; `HSE_LMS_DISABLED_TOOLS=*quiz*` removes them.
+- Answers to a graded quiz must be the user's own: show the question, record the user's decision, and let the
+  user confirm the start and the finish.
 
 ### Teaching evaluation (`Sop`)
 
