@@ -82,7 +82,8 @@ EDIT_FORM = """<form class="mform" action="https://edu.hse.ru/mod/assign/view.ph
 GRADES = """<table class="user-grade"><tr><th class="level2 column-itemname">
 <span class="text-uppercase">Assignment</span>
 <div class="rowtitle"><a href="/mod/assign/view.php?id=102">Homework 1</a></div>
-</th><td class="column-grade">9,00</td><td class="column-range">0-10</td></tr></table>"""
+</th><td class="column-grade"><div><div>9,00</div><div class="action-menu">
+<a href="#"><span>Grade analysis</span></a></div></div></td><td class="column-range">0-10</td></tr></table>"""
 FORUM = """<a href="https://edu.hse.ru/mod/forum/discuss.php?d=1">First news</a>
 <a href="https://edu.hse.ru/mod/forum/discuss.php?d=1">1 reply</a>
 <a href="https://edu.hse.ru/mod/forum/discuss.php?d=2">Second</a>"""

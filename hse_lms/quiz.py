@@ -202,8 +202,9 @@ def _pages(page: BeautifulSoup) -> dict[int, int]:
 
 def _error(html: str) -> str:
     page = soup(html)
-    found = page.select_one(".errormessage, .errorbox")
-    return parsing._line(found) or "; ".join(parsing.form_errors(html)) or "no explanation on the page"
+    found = page.select_one(".errormessage") or page.select_one(".errorbox")
+    shown = parsing._line(soup(parsing._line(found)))  # the reason itself may be escaped HTML
+    return shown or "; ".join(parsing.form_errors(html)) or "no explanation on the page"
 
 
 # ---------------------------------------------------------------- client

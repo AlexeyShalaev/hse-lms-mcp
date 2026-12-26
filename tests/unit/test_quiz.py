@@ -264,6 +264,18 @@ def test__pages__wrong_use__refused() -> None:
         quiz.questions(107, 901)
 
 
+def test__status__refused_by_lms__plain_reason() -> None:
+    # Arrange
+    page = (
+        '<div class="errorbox"><p class="errormessage">Not allowed: &lt;p class="x"&gt;The quiz is closed&lt;/p&gt;</p>'
+        '<p class="errorcode"><a href="#">More information about this error</a></p></div>'
+    )
+
+    # Act / Assert
+    with pytest.raises(LmsError, match=r"attempt 900: Not allowed: The quiz is closed$"):
+        make(FakeQuiz(summary_error=page)).status(107, 900)
+
+
 def test__finish__preview_then_confirm__attempt_closed() -> None:
     # Arrange
     fake = FakeQuiz(answers={1: {"answer": "1"}})

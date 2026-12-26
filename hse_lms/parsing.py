@@ -371,6 +371,8 @@ def grades(html: str) -> list[GradeItem]:
 
 def _col(tr: Tag, name: str) -> str | None:
     cell = tr.select_one(f"td.column-{name}")
+    for menu in cell.select(".action-menu") if cell is not None else []:  # "Grade analysis" next to a quiz grade
+        menu.decompose()
     return (re.sub(r"\s+", " ", text(cell)) or None) if cell is not None else None
 
 

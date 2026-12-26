@@ -35,6 +35,7 @@ class FakeQuiz(FakeLms):
     preflight: bool = False
     quiz_password: str | None = None
     closed: bool = False
+    summary_error: str | None = None
     drop_answers: bool = False
     current: int = 0
     answers: dict[int, dict[str, str]] = field(default_factory=dict)
@@ -174,6 +175,8 @@ class FakeQuiz(FakeLms):
         )
 
     def summary(self, req: httpx.Request) -> httpx.Response:
+        if self.summary_error:
+            return html(self.summary_error, 404)
         if self.closed:
             return redirect(f"{QUIZ}/review.php?attempt=900")
         rows = "".join(
