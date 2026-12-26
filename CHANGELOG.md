@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.11.0...hse-lms-mcp-v0.12.0) (2026-12-26)
+
+
+### Features
+
+* quiz attempts in the SDK, quiz info and progress in MCP ([#34](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/34)) ([a51c037](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/a51c037c51922423424bfba8fe36e8072bacf269))
+
 ## [0.11.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.10.0...hse-lms-mcp-v0.11.0) (2026-12-25)
 
 
