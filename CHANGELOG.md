@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.12.0...hse-lms-mcp-v0.13.0) (2026-12-26)
+
+
+### Features
+
+* take quizzes through MCP, essay files and ordering questions ([#36](https://github.com/AlexeyShalaev/hse-lms-mcp/issues/36)) ([5153a80](https://github.com/AlexeyShalaev/hse-lms-mcp/commit/5153a8037e57f697aab256d166ec57635d20e38a))
+
 ## [0.12.0](https://github.com/AlexeyShalaev/hse-lms-mcp/compare/hse-lms-mcp-v0.11.0...hse-lms-mcp-v0.12.0) (2026-12-26)
 
 
